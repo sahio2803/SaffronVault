@@ -35,7 +35,6 @@ A fast, zero-dependency **dark-mode & saffron-accented cloud vault** for storing
 ---
 
 ### 🔗 Author & Portfolio
-### 🔗 Author & Portfolio
 
 - **Portfolio:** [https://sahio2803.neocities.org/](https://sahio2803.neocities.org/)
 - **About.me:** [https://about.me/sahio2803](https://about.me/sahio2803)
