@@ -2549,10 +2549,6 @@
     document.getElementById("close-cloud-modal").addEventListener("click", () => cloudModal.classList.add("hidden"));
     document.getElementById("retry-cloud-btn").addEventListener("click", async () => {
       cloudModal.classList.add("hidden");
-      const versionBadgeEl = document.getElementById("login-version-badge");
-      if (versionBadgeEl && window.VAULT_VERSION) {
-        versionBadgeEl.textContent = window.VAULT_VERSION;
-      }
       await initCloudIfConfigured();
     });
     document.getElementById("save-cloud-config").addEventListener("click", async () => {
@@ -2580,6 +2576,10 @@
     state.items = safeLocalGet(STORAGE_KEYS.ITEMS, {});
     state.deltas = safeLocalGet(STORAGE_KEYS.DELTAS, []);
     ensureDefaultAdmin();
+    const versionBadgeEl = document.getElementById("login-version-badge");
+    if (versionBadgeEl && window.VAULT_VERSION) {
+      versionBadgeEl.textContent = window.VAULT_VERSION;
+    }
     await initCloudIfConfigured();
   </script>
 </body>
