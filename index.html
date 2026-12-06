@@ -78,6 +78,7 @@
       appId: "1:918087742936:web:806ff617dd17e8b751eead"
     };
     window.VAULT_NAMESPACE = "saffron-vault-prod";
+    window.VAULT_VERSION = "v3.1";
     window.TRASH_RETENTION_DAYS = 30;
   </script>
 
@@ -229,7 +230,10 @@
 
       <div class="mt-5 pt-4 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-500">
         <span>Accounts are provisioned by Admin only</span>
-        <span class="font-mono text-zinc-400">safronvault</span>
+        <div class="flex items-center gap-2 font-mono">
+          <span id="login-version-badge" class="px-1.5 py-0.5 rounded bg-saffron-500/15 text-saffron-400 border border-saffron-500/30">v3.1</span>
+          <span class="text-zinc-400">safronvault</span>
+        </div>
       </div>
     </div>
   </div>
@@ -2572,6 +2576,10 @@
     state.items = safeLocalGet(STORAGE_KEYS.ITEMS, {});
     state.deltas = safeLocalGet(STORAGE_KEYS.DELTAS, []);
     ensureDefaultAdmin();
+    const versionBadgeEl = document.getElementById("login-version-badge");
+    if (versionBadgeEl && window.VAULT_VERSION) {
+      versionBadgeEl.textContent = window.VAULT_VERSION;
+    }
     await initCloudIfConfigured();
   </script>
 </body>
