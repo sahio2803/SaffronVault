@@ -79,18 +79,18 @@
     };
     window.VAULT_NAMESPACE = "saffron-vault-prod";
     window.VAULT_AUTH_DOMAIN = "saffronvault.local";
-    window.VAULT_VERSION = "v3.2";
+    window.VAULT_VERSION = "v3.3";
     window.TRASH_RETENTION_DAYS = 30;
   </script>
 
   <!-- Toast Container -->
-  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
 
   <!-- Image Lightbox Modal -->
   <div id="image-lightbox" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center p-4">
-    <div class="max-w-4xl w-full flex items-center justify-between mb-3">
-      <span id="lightbox-title" class="text-sm font-semibold text-white truncate"></span>
-      <div class="flex items-center gap-2">
+    <div class="max-w-4xl w-full flex items-center justify-between gap-3 mb-3">
+      <span id="lightbox-title" class="text-sm font-semibold text-white truncate min-w-0"></span>
+      <div class="flex items-center gap-2 shrink-0">
         <a id="lightbox-drive-link" href="#" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-saffron-500 hover:text-black text-xs text-saffron-400 font-medium transition">Open in Drive</a>
         <button id="close-lightbox-btn" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-white font-semibold">Close &times;</button>
       </div>
@@ -119,14 +119,14 @@
   <div id="admin-auth-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-obsidian-900 border border-saffron-500/50 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 saffron-glow">
       <div class="flex items-center gap-2.5">
-        <div class="w-8 h-8 rounded-lg bg-saffron-500/20 border border-saffron-500/40 flex items-center justify-center text-saffron-400">
+        <div class="w-8 h-8 rounded-lg bg-saffron-500/20 border border-saffron-500/40 flex items-center justify-center text-saffron-400 shrink-0">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
           </svg>
         </div>
-        <div>
+        <div class="min-w-0">
           <h3 class="text-base font-bold text-white">Admin Password Verification</h3>
-          <p id="admin-auth-action-label" class="text-[11px] text-saffron-400">Confirm your admin password to continue</p>
+          <p id="admin-auth-action-label" class="text-[11px] text-saffron-400 truncate">Confirm your admin password to continue</p>
         </div>
       </div>
       <p class="text-xs text-zinc-400 leading-relaxed">
@@ -173,19 +173,19 @@
   <!-- AUTH / LOGIN VIEW -->
   <div id="auth-view" class="flex-1 flex flex-col items-center justify-center p-4">
     <div class="w-full max-w-md bg-obsidian-900 border border-zinc-800/90 rounded-2xl p-7 saffron-glow">
-      <div class="flex items-center justify-between mb-6">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-saffron-500 flex items-center justify-center text-black font-bold shadow-lg shadow-saffron-500/20">
+      <div class="flex items-center justify-between gap-2 mb-6">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-saffron-500 flex items-center justify-center text-black font-bold shadow-lg shadow-saffron-500/20 shrink-0">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
             </svg>
           </div>
-          <div>
+          <div class="min-w-0">
             <h1 class="text-xl font-bold tracking-tight text-white">Saffron<span class="text-saffron-500">Vault</span></h1>
-            <p class="text-xs text-zinc-400">Credentials, Notes, Locations & Images</p>
+            <p class="text-xs text-zinc-400 truncate">Credentials, Notes, Locations & Images</p>
           </div>
         </div>
-        <button id="open-cloud-btn-login" class="px-2.5 py-1.5 rounded-lg bg-obsidian-950 border border-zinc-800 hover:border-saffron-500/60 text-[11px] font-medium flex items-center gap-1.5 text-zinc-300 transition">
+        <button id="open-cloud-btn-login" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-obsidian-950 border border-zinc-800 hover:border-saffron-500/60 text-[11px] font-medium flex items-center gap-1.5 text-zinc-300 transition">
           <span id="login-sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
           <span id="login-sync-label">Ready</span>
         </button>
@@ -202,8 +202,8 @@
           <label class="block text-xs font-medium text-zinc-400 mb-1.5">Password</label>
           <div class="relative">
             <input id="login-password" type="password" required autocomplete="current-password" placeholder="Enter password"
-              class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 pr-10 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-saffron-500 transition" />
-            <button type="button" id="toggle-login-pass" class="absolute right-3 top-2.5 text-zinc-500 hover:text-zinc-300 text-xs">Show</button>
+              class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 pr-12 text-sm text-white placeholder-zinc-600 focus:outline-none focus:border-saffron-500 transition" />
+            <button type="button" id="toggle-login-pass" class="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 text-xs">Show</button>
           </div>
         </div>
         <p id="login-error" class="hidden text-xs text-red-400 bg-red-950/40 border border-red-900/50 rounded-lg px-3 py-2"></p>
@@ -230,9 +230,9 @@
       </form>
 
       <div class="mt-5 pt-4 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-500">
-        <span>Firebase Auth Protected</span>
-        <div class="flex items-center gap-2 font-mono">
-          <span id="login-version-badge" class="px-1.5 py-0.5 rounded bg-saffron-500/15 text-saffron-400 border border-saffron-500/30">v3.2</span>
+        <span>Firebase Auth + AES-GCM</span>
+        <div class="flex items-center gap-2 font-mono shrink-0">
+          <span id="login-version-badge" class="px-1.5 py-0.5 rounded bg-saffron-500/15 text-saffron-400 border border-saffron-500/30">v3.3</span>
           <span class="text-zinc-400">safronvault</span>
         </div>
       </div>
@@ -241,10 +241,9 @@
 
   <!-- MAIN APP SHELL -->
   <div id="app-view" class="hidden flex-1 flex flex-col">
-    <!-- Top Bar -->
     <header class="sticky top-0 z-30 bg-obsidian-950/90 backdrop-blur-md border-b border-zinc-800/80 px-4 sm:px-6 py-3">
       <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2.5 shrink-0">
           <div class="w-8 h-8 rounded-lg bg-saffron-500 flex items-center justify-center text-black font-bold">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
@@ -254,18 +253,17 @@
           <span id="role-badge" class="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-md bg-saffron-500/15 text-saffron-400 border border-saffron-500/30">USER</span>
         </div>
 
-        <!-- Navigation Tabs -->
-        <nav class="flex items-center gap-1 bg-obsidian-900 p-1 rounded-xl border border-zinc-800/80">
+        <nav class="flex flex-wrap items-center gap-1 bg-obsidian-900 p-1 rounded-xl border border-zinc-800/80">
           <button data-tab="vault" class="nav-tab px-3 py-1.5 rounded-lg text-xs font-medium bg-saffron-500 text-black transition">My Vault</button>
           <button data-tab="trash" class="nav-tab px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white transition flex items-center gap-1.5">
             <span>Trash (30d)</span>
-            <span id="trash-count-pill" class="px-1.5 py-0.2 rounded-full text-[10px] bg-zinc-800 text-zinc-300">0</span>
+            <span id="trash-count-pill" class="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-zinc-800 text-zinc-300">0</span>
           </button>
           <button data-tab="security" class="nav-tab px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white transition">2FA & Password</button>
           <button id="admin-tab-btn" data-tab="admin" class="hidden nav-tab px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white transition">Admin Control & Sync</button>
         </nav>
 
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2 shrink-0">
           <button id="open-cloud-btn-app" class="px-2.5 py-1.5 rounded-lg bg-obsidian-900 border border-zinc-800 hover:border-saffron-500/50 text-xs flex items-center gap-1.5 transition" title="Cloud Sync Status">
             <span id="app-sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
             <span id="app-sync-label" class="text-zinc-300 font-medium">Connecting...</span>
@@ -278,11 +276,9 @@
 
     <!-- TAB 1: VAULT -->
     <main id="tab-vault" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
-      <!-- Clean Two-Row Desktop & Mobile Toolbar -->
       <div class="bg-obsidian-900 border border-zinc-800/80 p-4 rounded-2xl space-y-3">
-        <!-- Row 1: Search Input + Anchored Action Buttons (Arrange Cards & New Entry) -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="relative flex-1 max-w-md">
+          <div class="relative flex-1 max-w-md min-w-0">
             <input id="search-input" type="text" placeholder="Search title, site, address, ID, notes..."
               class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-saffron-500 transition" />
           </div>
@@ -296,13 +292,12 @@
           </div>
         </div>
 
-        <!-- Row 2: Category Filter Pills -->
         <div class="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-zinc-800/70">
           <button data-filter="all" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-saffron-500 text-black">All Accessible</button>
           <button data-filter="mine" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800">My Entries</button>
           <button data-filter="shared" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 flex items-center gap-1.5">
             <span>Shared With Me</span>
-            <span id="shared-count-pill" class="px-1.5 rounded-full text-[10px] bg-zinc-800 text-saffron-400">0</span>
+            <span id="shared-count-pill" class="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-zinc-800 text-saffron-400">0</span>
           </button>
           <button data-filter="credential" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800">ID & Passwords</button>
           <button data-filter="location" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800">Locations</button>
@@ -312,12 +307,11 @@
         </div>
       </div>
 
-      <!-- Mode / Tap-to-copy helper bar -->
       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500 px-1">
         <span id="vault-mode-hint">Tip: Tap any ID, password, link, address, note label, or rounded note pill to copy it automatically.</span>
       </div>
 
-      <div id="vault-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      <div id="vault-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start"></div>
       <div id="vault-empty" class="hidden text-center py-16 bg-obsidian-900/50 border border-dashed border-zinc-800 rounded-2xl">
         <p class="text-sm font-medium text-zinc-300">No entries match your filter</p>
         <p class="text-xs text-zinc-500 mt-1">Click "+ New Entry" to save passwords, locations, Google Drive images, notes, or text.</p>
@@ -336,7 +330,7 @@
             Deleted items can be restored within 30 days. Only Admin can permanently purge items or empty trash.
           </p>
         </div>
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2 shrink-0">
           <button id="admin-empty-trash-btn" class="hidden px-3.5 py-2 rounded-xl bg-red-950/70 hover:bg-red-900/80 border border-red-800/70 text-xs text-red-200 font-semibold transition">
             Empty All Trash Forever
           </button>
@@ -346,7 +340,7 @@
         </div>
       </div>
 
-      <div id="trash-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      <div id="trash-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start"></div>
       <div id="trash-empty" class="hidden text-center py-16 bg-obsidian-900/50 border border-dashed border-zinc-800 rounded-2xl">
         <p class="text-sm font-medium text-zinc-300">Trash bin is empty</p>
         <p class="text-xs text-zinc-500 mt-1">Items you delete appear here for 30 days so you can restore them anytime.</p>
@@ -355,11 +349,11 @@
 
     <!-- TAB 3: SECURITY (2FA & PASSWORD) -->
     <section id="tab-security" class="hidden flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
         <div class="bg-obsidian-900 border border-zinc-800 rounded-2xl p-6 space-y-4">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <h2 class="text-base font-bold text-white">Authenticator App 2FA</h2>
-            <span id="twofa-status-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-800 text-zinc-400">Disabled</span>
+            <span id="twofa-status-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-800 text-zinc-400 shrink-0">Disabled</span>
           </div>
           <p class="text-xs text-zinc-400 leading-relaxed">
             Optional extra layer of security. Compatible with Google Authenticator, Microsoft Authenticator, and Authy.
@@ -377,14 +371,14 @@
             </div>
             <div class="bg-obsidian-950 border border-zinc-800 rounded-xl p-3 text-center">
               <p class="text-[11px] text-zinc-500 mb-1">Tap the setup key below to copy:</p>
-              <code id="totp-secret-text" data-copy="" class="tap-copy inline-block px-3 py-1.5 rounded-lg border border-zinc-800 text-xs font-mono text-saffron-400"></code>
+              <code id="totp-secret-text" data-copy="" class="tap-copy inline-block px-3 py-1.5 rounded-lg border border-zinc-800 text-xs font-mono text-saffron-400 break-all"></code>
             </div>
             <div>
               <label class="block text-xs text-zinc-400 mb-1">Enter 6-digit code from app to confirm</label>
               <div class="flex gap-2">
                 <input id="confirm-2fa-code" type="text" maxlength="6" placeholder="123456"
                   class="flex-1 bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm font-mono text-center tracking-widest text-white focus:outline-none focus:border-saffron-500" />
-                <button id="verify-activate-2fa" class="px-4 py-2 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-xs">Activate</button>
+                <button id="verify-activate-2fa" class="px-4 py-2 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-xs shrink-0">Activate</button>
               </div>
             </div>
           </div>
@@ -419,7 +413,7 @@
 
     <!-- TAB 4: ADMIN CONTROL & INCREMENTAL SYNC -->
     <section id="tab-admin" class="hidden flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <div class="bg-obsidian-900 border border-zinc-800 rounded-2xl p-5 space-y-4">
           <h2 class="text-base font-bold text-white flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-saffron-500"></span>
@@ -507,7 +501,7 @@
                 <th class="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody id="admin-users-tbody" class="divide-y divide-zinc-800/60 text-xs"></tbody>
+            <tbody id="admin-users-tbody" class="divide-y divide-zinc-800/60 text-xs align-middle"></tbody>
           </table>
         </div>
       </div>
@@ -519,7 +513,7 @@
             <h3 class="text-sm font-bold text-white">Global Vault Inspector (All Users' Active & Trashed Data)</h3>
             <p class="text-xs text-zinc-400">Admin can restore any trashed item or permanently delete any record.</p>
           </div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
             <select id="admin-status-filter" class="bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-saffron-500">
               <option value="all">All Statuses</option>
               <option value="active">Active Only</option>
@@ -533,7 +527,7 @@
             </button>
           </div>
         </div>
-        <div id="admin-all-items-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        <div id="admin-all-items-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start"></div>
       </div>
     </section>
   </div>
@@ -567,7 +561,6 @@
             class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-saffron-500" />
         </div>
 
-        <!-- Credential Fields -->
         <div id="credential-fields" class="space-y-3">
           <div>
             <label class="block text-xs text-zinc-400 mb-1">Website / URL</label>
@@ -582,16 +575,15 @@
             </div>
             <div>
               <label class="block text-xs text-zinc-400 mb-1">Password</label>
-              <div class="flex gap-1">
+              <div class="flex gap-1.5">
                 <input id="entry-password" type="text" placeholder="••••••••"
-                  class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-saffron-500" />
-                <button type="button" id="gen-pass-btn" title="Generate Strong Password" class="px-2.5 rounded-xl bg-zinc-800 hover:bg-saffron-500 hover:text-black text-xs text-saffron-400 font-semibold transition">Gen</button>
+                  class="w-full min-w-0 bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-saffron-500" />
+                <button type="button" id="gen-pass-btn" title="Generate Strong Password" class="shrink-0 px-2.5 rounded-xl bg-zinc-800 hover:bg-saffron-500 hover:text-black text-xs text-saffron-400 font-semibold transition">Gen</button>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Location Fields -->
         <div id="location-fields" class="hidden space-y-3">
           <div>
             <label class="block text-xs text-zinc-400 mb-1">Address / Place Name *</label>
@@ -605,7 +597,6 @@
           </div>
         </div>
 
-        <!-- Google Drive Image Fields -->
         <div id="image-fields" class="hidden space-y-3">
           <div>
             <label class="block text-xs text-zinc-400 mb-1">Google Drive Public Share Link *</label>
@@ -618,20 +609,18 @@
           </div>
         </div>
 
-        <!-- Dynamic Compact Rounded Notes Builder -->
         <div class="space-y-2">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <label id="entry-notes-label" class="block text-xs text-zinc-400">Notes (Click #1 to label note)</label>
-            <button type="button" id="add-note-field-btn" class="px-2.5 py-1 rounded-full bg-saffron-500/15 hover:bg-saffron-500/25 border border-saffron-500/40 text-[11px] font-semibold text-saffron-400 transition">
+            <button type="button" id="add-note-field-btn" class="shrink-0 px-2.5 py-1 rounded-full bg-saffron-500/15 hover:bg-saffron-500/25 border border-saffron-500/40 text-[11px] font-semibold text-saffron-400 transition">
               + Add Another Note
             </button>
           </div>
           <div id="notes-list-container" class="space-y-1.5 max-h-48 overflow-y-auto pr-0.5"></div>
         </div>
 
-        <!-- Sharing Permissions -->
         <div class="bg-obsidian-950 border border-zinc-800 rounded-xl p-3 space-y-2.5">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <label class="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-saffron-500"></span>
               Share Entry With
@@ -644,7 +633,7 @@
           </div>
           <div id="specific-users-picker" class="hidden pt-1 border-t border-zinc-800/80 space-y-1.5">
             <p class="text-[11px] text-zinc-400">Select users who can view this entry:</p>
-            <div id="specific-users-list" class="max-h-28 overflow-y-auto grid grid-cols-2 gap-1.5"></div>
+            <div id="specific-users-list" class="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
           </div>
         </div>
 
@@ -663,7 +652,7 @@
       getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updatePassword, signOut
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import {
-      initializeFirestore, getFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot
+      initializeFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const THIRTY_DAYS_MS = (window.TRASH_RETENTION_DAYS || 30) * 24 * 60 * 60 * 1000;
@@ -678,6 +667,138 @@
     function authEmailToUserId(email) {
       const clean = String(email || "").trim().toLowerCase();
       return clean.includes("@") ? clean.split("@")[0] : clean;
+    }
+
+    // --- WEB CRYPTO AES-GCM CLIENT-SIDE ENCRYPTION ---
+    const textEncoder = new TextEncoder();
+    const textDecoder = new TextDecoder();
+
+    function bytesToBase64(bytes) {
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function base64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    async function deriveVaultKey(secret, saltBytes) {
+      const keyMaterial = await crypto.subtle.importKey(
+        "raw",
+        textEncoder.encode(secret),
+        "PBKDF2",
+        false,
+        ["deriveKey"]
+      );
+      return crypto.subtle.deriveKey(
+        {
+          name: "PBKDF2",
+          salt: saltBytes,
+          iterations: 150000,
+          hash: "SHA-256"
+        },
+        keyMaterial,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt", "decrypt"]
+      );
+    }
+
+    async function encryptPayload(plainObj, secret) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveVaultKey(secret, salt);
+      const cipherBuf = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        textEncoder.encode(JSON.stringify(plainObj))
+      );
+      return {
+        v: 1,
+        salt: bytesToBase64(salt),
+        iv: bytesToBase64(iv),
+        ct: bytesToBase64(new Uint8Array(cipherBuf))
+      };
+    }
+
+    async function decryptPayload(encObj, secret) {
+      if (!encObj || !encObj.salt || !encObj.iv || !encObj.ct) return null;
+      const salt = base64ToBytes(encObj.salt);
+      const iv = base64ToBytes(encObj.iv);
+      const ct = base64ToBytes(encObj.ct);
+      const key = await deriveVaultKey(secret, salt);
+      const plainBuf = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        key,
+        ct
+      );
+      return JSON.parse(textDecoder.decode(plainBuf));
+    }
+
+    async function encodeVaultRecordForStorage(record) {
+      const secret = state.vaultEncryptionSecret;
+      if (!secret) return record;
+      const sensitiveBundle = {
+        password: record.password || "",
+        address: record.address || "",
+        coords: record.coords || "",
+        imageUrl: record.imageUrl || "",
+        notesList: record.notesList || [],
+        notes: record.notes || ""
+      };
+      const cipherBundle = await encryptPayload(sensitiveBundle, secret);
+      return {
+        ...record,
+        password: "",
+        address: "",
+        coords: "",
+        imageUrl: "",
+        notesList: [],
+        notes: "",
+        encryptedSecrets: cipherBundle
+      };
+    }
+
+    async function decodeVaultRecordFromStorage(rawItem) {
+      if (!rawItem || !rawItem.encryptedSecrets) return rawItem;
+      const secret = state.vaultEncryptionSecret;
+      if (!secret) {
+        return {
+          ...rawItem,
+          notesList: [{ label: "Locked", text: "Encrypted entry — sign in with vault password to decrypt." }]
+        };
+      }
+      try {
+        const decrypted = await decryptPayload(rawItem.encryptedSecrets, secret);
+        if (!decrypted) return rawItem;
+        return {
+          ...rawItem,
+          password: decrypted.password || "",
+          address: decrypted.address || "",
+          coords: decrypted.coords || "",
+          imageUrl: decrypted.imageUrl || "",
+          notesList: Array.isArray(decrypted.notesList) ? decrypted.notesList : [],
+          notes: decrypted.notes || ""
+        };
+      } catch {
+        return {
+          ...rawItem,
+          notesList: [{ label: "Key Mismatch", text: "Unable to decrypt with current session key." }]
+        };
+      }
+    }
+
+    async function hydrateItemsMap(rawMap) {
+      const entries = Object.entries(rawMap || {});
+      const out = {};
+      for (const [id, item] of entries) {
+        out[id] = await decodeVaultRecordFromStorage(item);
+      }
+      return out;
     }
 
     // --- SAFE SANDBOXED STORAGE ---
@@ -811,7 +932,7 @@
       return false;
     }
 
-    // --- PER-ACTION PASSWORD GATE FOR ASSIGNED ADMINS (Re-authenticates against Firebase Auth) ---
+    // --- PER-ACTION PASSWORD GATE FOR ASSIGNED ADMINS ---
     function requireAdminActionAuth(actionDescription) {
       return new Promise((resolve) => {
         if (!hasAdminPrivileges()) {
@@ -936,6 +1057,7 @@
       items: {},
       deltas: [],
       currentUser: null,
+      vaultEncryptionSecret: null,
       pending2FAUser: null,
       temp2FASecret: null,
       filterType: "all",
@@ -1179,7 +1301,6 @@
 
       const cfg = getEffectiveFirebaseConfig();
       try {
-        // Initial fetch after Firebase Auth sign-in
         const [usersSnap, itemsSnap] = await Promise.all([
           getDocs(collection(state.db, "saffron_vault", state.ns, "users")),
           getDocs(collection(state.db, "saffron_vault", state.ns, "items"))
@@ -1190,15 +1311,15 @@
         state.users = loadedUsers;
         safeLocalSet(STORAGE_KEYS.USERS, state.users);
 
-        const loadedItems = {};
-        itemsSnap.forEach(d => { loadedItems[d.id] = d.data(); });
-        state.items = loadedItems;
+        const rawItems = {};
+        itemsSnap.forEach(d => { rawItems[d.id] = d.data(); });
+        state.items = await hydrateItemsMap(rawItems);
         safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
 
         updateSyncIndicators(
           true,
           "Cloud Synced",
-          `Status: <span class="text-emerald-400">Authenticated & Synced</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
+          `Status: <span class="text-emerald-400">Authenticated & AES-GCM Synced</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
         );
 
         const unsubUsers = onSnapshot(collection(state.db, "saffron_vault", state.ns, "users"), snap => {
@@ -1219,10 +1340,10 @@
           }
         }, err => console.error("Users listener error:", err));
 
-        const unsubItems = onSnapshot(collection(state.db, "saffron_vault", state.ns, "items"), snap => {
-          const fresh = {};
-          snap.forEach(d => { fresh[d.id] = d.data(); });
-          state.items = fresh;
+        const unsubItems = onSnapshot(collection(state.db, "saffron_vault", state.ns, "items"), async snap => {
+          const freshRaw = {};
+          snap.forEach(d => { freshRaw[d.id] = d.data(); });
+          state.items = await hydrateItemsMap(freshRaw);
           safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
           if (state.currentUser) {
             refreshAllViews();
@@ -1264,7 +1385,7 @@
       }
     }
 
-    // --- AUTHENTICATION FLOW (FIREBASE AUTH) ---
+    // --- AUTHENTICATION FLOW ---
     document.getElementById("toggle-login-pass").addEventListener("click", () => {
       const inp = document.getElementById("login-password");
       const btn = document.getElementById("toggle-login-pass");
@@ -1294,6 +1415,7 @@
 
       try {
         await signInWithEmailAndPassword(state.auth, authEmail, pass);
+        state.vaultEncryptionSecret = `${uid}:${pass}`;
         const userProfile = await ensureUserProfileDoc(uid);
 
         if (userProfile.twoFactorEnabled && userProfile.twoFactorSecret) {
@@ -1307,6 +1429,7 @@
 
         await completeLogin(userProfile);
       } catch (err) {
+        state.vaultEncryptionSecret = null;
         const code = err?.code || "";
         if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
           errEl.textContent = "Invalid User ID or Password.";
@@ -1342,6 +1465,7 @@
 
     document.getElementById("cancel-totp-btn").addEventListener("click", async () => {
       state.pending2FAUser = null;
+      state.vaultEncryptionSecret = null;
       if (state.auth) {
         try { await signOut(state.auth); } catch {}
       }
@@ -1388,6 +1512,7 @@
         try { await signOut(state.auth); } catch {}
       }
       state.currentUser = null;
+      state.vaultEncryptionSecret = null;
       state.arrangeMode = false;
       state.items = {};
       document.getElementById("login-password").value = "";
@@ -1635,7 +1760,7 @@
       const arrangeBar = showArrange ? `
         <div class="flex items-center justify-between bg-obsidian-950 border border-saffron-500/35 rounded-xl px-2.5 py-1.5 text-[11px]">
           <span class="font-mono text-saffron-400 font-semibold flex items-center gap-1">⋮⋮ #${cardIdx + 1}</span>
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1 shrink-0">
             <button type="button" data-arrange-act="pin" data-card-id="${escapeHTML(item.id)}" title="${isPinned ? "Unpin" : "Pin to Top"}"
               class="arrange-act-btn no-copy px-2 py-0.5 rounded-lg transition ${isPinned ? "bg-saffron-500 text-black font-bold" : "bg-zinc-800 text-zinc-300 hover:text-saffron-400"}">★</button>
             <button type="button" data-arrange-act="left" data-card-id="${escapeHTML(item.id)}" ${cardIdx <= 0 ? "disabled" : ""} title="Move Left"
@@ -1663,13 +1788,13 @@
             ${item.username ? `
               <div data-copy="${escapeHTML(item.username)}" title="Tap to copy ID" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2">
                 <span class="text-zinc-500 shrink-0">ID:</span>
-                <span class="font-mono text-zinc-200 truncate">${escapeHTML(item.username)}</span>
+                <span class="font-mono text-zinc-200 truncate min-w-0">${escapeHTML(item.username)}</span>
               </div>
             ` : ""}
             ${item.password ? `
               <div data-copy="${escapeHTML(item.password)}" title="Tap to copy password" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2">
                 <span class="text-zinc-500 shrink-0">Pass:</span>
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 shrink-0">
                   <span class="font-mono text-zinc-200 pass-mask" data-real="${escapeHTML(item.password)}">••••••••</span>
                   <button type="button" class="reveal-btn no-copy text-[10px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Show</button>
                 </div>
@@ -1684,18 +1809,18 @@
             ${item.address ? `
               <div data-copy="${escapeHTML(item.address)}" title="Tap to copy address" class="${tapClass} flex items-start justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2">
                 <span class="text-zinc-500 shrink-0">Place:</span>
-                <span class="text-zinc-200 text-right">${escapeHTML(item.address)}</span>
+                <span class="text-zinc-200 text-right break-words min-w-0">${escapeHTML(item.address)}</span>
               </div>
             ` : ""}
             ${item.coords ? `
               <div data-copy="${escapeHTML(item.coords)}" title="Tap to copy coordinates" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2">
                 <span class="text-zinc-500 shrink-0">Pin:</span>
-                <span class="font-mono text-[11px] text-zinc-300 truncate">${escapeHTML(item.coords)}</span>
+                <span class="font-mono text-[11px] text-zinc-300 truncate min-w-0">${escapeHTML(item.coords)}</span>
               </div>
             ` : ""}
             ${mapsHref ? `
               <div data-copy="${escapeHTML(mapsHref)}" title="Tap to copy Google Maps link" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2">
-                <span class="text-zinc-500 truncate">${escapeHTML(mapsHref)}</span>
+                <span class="text-zinc-500 truncate min-w-0">${escapeHTML(mapsHref)}</span>
                 <a href="${escapeHTML(mapsHref)}" target="_blank" rel="noopener" class="no-copy shrink-0 text-[10px] px-2 py-0.5 rounded bg-saffron-500/20 hover:bg-saffron-500 hover:text-black text-saffron-400 font-medium transition">Maps &rarr;</a>
               </div>
             ` : ""}
@@ -1718,7 +1843,7 @@
               </div>
             ` : ""}
             <div data-copy="${escapeHTML(rawLink)}" title="Tap to copy Google Drive link" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-900/90 border border-zinc-800 rounded-lg px-2.5 py-1.5">
-              <span class="font-mono text-[11px] text-zinc-400 truncate">${escapeHTML(rawLink)}</span>
+              <span class="font-mono text-[11px] text-zinc-400 truncate min-w-0">${escapeHTML(rawLink)}</span>
               <div class="flex items-center gap-1.5 shrink-0">
                 <button type="button" data-lightbox-src="${escapeHTML(previewSrc)}" data-lightbox-title="${escapeHTML(item.title)}" data-lightbox-drive="${escapeHTML(rawLink)}" class="open-lightbox-btn no-copy text-[10px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-saffron-400 font-medium">Zoom</button>
                 <a href="${escapeHTML(rawLink)}" target="_blank" rel="noopener" class="no-copy text-[10px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200">Drive</a>
@@ -1736,7 +1861,7 @@
               <span data-copy="${escapeHTML(noteObj.label)}" title="Tap to copy label"
                 class="${tapClass} text-[11px] font-mono font-semibold text-saffron-400 shrink-0 max-w-[96px] truncate pt-1.5 px-1 rounded-lg">${escapeHTML(noteObj.label)}</span>
               <div data-copy="${escapeHTML(noteObj.text)}" title="Tap to copy ${escapeHTML(noteObj.label)}"
-                class="${tapClass} flex-1 bg-obsidian-950/90 border border-zinc-800/80 rounded-2xl px-3 py-1.5 text-[11px] text-zinc-300 leading-relaxed whitespace-pre-wrap break-words max-h-16 overflow-y-auto">${escapeHTML(noteObj.text)}</div>
+                class="${tapClass} flex-1 min-w-0 bg-obsidian-950/90 border border-zinc-800/80 rounded-2xl px-3 py-1.5 text-[11px] text-zinc-300 leading-relaxed whitespace-pre-wrap break-words max-h-16 overflow-y-auto">${escapeHTML(noteObj.text)}</div>
             </div>
           `).join("")}
         </div>
@@ -1767,21 +1892,21 @@
       return `
         <div data-card-id="${escapeHTML(item.id)}" draggable="${showArrange}"
           class="${!isAdminInspector && !isTrashed ? "vault-arrangeable-card" : ""} bg-obsidian-900 border ${borderStyle} rounded-2xl p-4 flex flex-col justify-between gap-3 transition">
-          <div class="space-y-2.5">
+          <div class="space-y-2.5 min-w-0">
             ${arrangeBar}
             <div class="flex items-start justify-between gap-2">
-              <h4 data-copy="${escapeHTML(item.title)}" title="Tap to copy title" class="${tapClass} rounded-lg px-1 -mx-1 font-semibold text-sm text-white leading-snug flex items-center gap-1.5">
+              <h4 data-copy="${escapeHTML(item.title)}" title="Tap to copy title" class="${tapClass} min-w-0 flex-1 rounded-lg px-1 -mx-1 font-semibold text-sm text-white leading-snug break-words flex items-center gap-1.5">
                 ${isPinned ? `<span class="text-saffron-400 text-xs shrink-0" title="Pinned to top">★</span>` : ""}
-                <span>${escapeHTML(item.title)}</span>
+                <span class="min-w-0 break-words">${escapeHTML(item.title)}</span>
               </h4>
               <div class="flex flex-wrap items-center justify-end gap-1 shrink-0">${ownerBadge}${shareStatusBadge}${trashBadge}${typeBadge}</div>
             </div>
             ${bodyBlock}
             ${notesBlock}
           </div>
-          <div class="flex items-center justify-between pt-2 border-t border-zinc-800/70 text-[11px] text-zinc-500">
-            <span>${isTrashed ? `Deleted ${new Date(item.deletedAt).toLocaleDateString()}` : new Date(item.updatedAt).toLocaleDateString()}</span>
-            <div class="flex items-center gap-2">${actionButtons}</div>
+          <div class="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800/70 text-[11px] text-zinc-500">
+            <span class="shrink-0">${isTrashed ? `Deleted ${new Date(item.deletedAt).toLocaleDateString()}` : new Date(item.updatedAt).toLocaleDateString()}</span>
+            <div class="flex items-center gap-2 shrink-0">${actionButtons}</div>
           </div>
         </div>
       `;
@@ -2026,9 +2151,9 @@
         return `
           <div class="note-row flex items-center gap-2">
             <input type="text" value="${escapeHTML(lbl)}" placeholder="#${idx + 1}" title="Click to write a label for this note"
-              class="entry-note-label-input w-24 shrink-0 bg-obsidian-950/80 border border-transparent hover:border-zinc-700 focus:border-saffron-500 rounded-xl px-2 py-1.5 text-[11px] font-mono font-semibold text-saffron-400 focus:outline-none transition" />
+              class="entry-note-label-input w-24 shrink-0 bg-obsidian-950/80 border border-zinc-800/80 hover:border-zinc-700 focus:border-saffron-500 rounded-xl px-2 py-1.5 text-[11px] font-mono font-semibold text-saffron-400 focus:outline-none transition" />
             <textarea rows="1" placeholder="Write note..."
-              class="entry-note-textarea flex-1 bg-obsidian-950 border border-zinc-800 rounded-2xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-saffron-500 resize-y min-h-[32px]">${escapeHTML(txt)}</textarea>
+              class="entry-note-textarea flex-1 min-w-0 bg-obsidian-950 border border-zinc-800 rounded-2xl px-3 py-1.5 text-xs text-white leading-snug focus:outline-none focus:border-saffron-500 resize-y min-h-[34px]">${escapeHTML(txt)}</textarea>
             ${list.length > 1 ? `
               <button type="button" class="remove-note-row-btn shrink-0 w-6 h-6 rounded-full bg-zinc-900 hover:bg-red-950/60 border border-zinc-800 text-zinc-400 hover:text-red-300 text-xs flex items-center justify-center" title="Remove this note">&times;</button>
             ` : ""}
@@ -2107,14 +2232,14 @@
       const container = document.getElementById("specific-users-list");
       const otherUsers = Object.values(state.users).filter(u => u.userId !== ownerId);
       if (!otherUsers.length) {
-        container.innerHTML = `<p class="text-[11px] text-zinc-500 col-span-2">No other users registered yet.</p>`;
+        container.innerHTML = `<p class="text-[11px] text-zinc-500 col-span-full">No other users registered yet.</p>`;
         return;
       }
       container.innerHTML = otherUsers.map(u => {
         const checked = selectedUserIds.includes(u.userId) ? "checked" : "";
         return `
-          <label class="flex items-center gap-2 bg-obsidian-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 cursor-pointer hover:border-saffron-500/50">
-            <input type="checkbox" value="${escapeHTML(u.userId)}" ${checked} class="share-user-checkbox accent-saffron-500 rounded" />
+          <label class="flex items-center gap-2 bg-obsidian-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 cursor-pointer hover:border-saffron-500/50 min-w-0">
+            <input type="checkbox" value="${escapeHTML(u.userId)}" ${checked} class="share-user-checkbox accent-saffron-500 rounded shrink-0" />
             <span class="font-mono truncate">@${escapeHTML(u.userId)}</span>
           </label>
         `;
@@ -2180,7 +2305,7 @@
         return;
       }
 
-      const record = {
+      const plainRecord = {
         id,
         ownerId: document.getElementById("entry-owner").value || state.currentUser.userId,
         type: t,
@@ -2200,7 +2325,7 @@
         updatedAt: now
       };
 
-      state.items[id] = record;
+      state.items[id] = plainRecord;
       safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
 
       if (!isEdit) {
@@ -2210,15 +2335,16 @@
         }
       }
 
+      const encryptedRecord = await encodeVaultRecordForStorage(plainRecord);
       const shareSummary = shareMode === "all" ? "shared: all" : (shareMode === "specific" ? `shared: ${sharedWith.length} user(s)` : "private");
-      await recordDelta(isEdit ? "UPDATE" : "ADD", "items", id, record, `${record.title} [${shareSummary}]`);
+      await recordDelta(isEdit ? "UPDATE" : "ADD", "items", id, encryptedRecord, `${plainRecord.title} [${shareSummary}]`);
 
       entryModal.classList.add("hidden");
       refreshAllViews();
-      showToast(isEdit ? "Entry updated (granular sync)" : "Entry added (granular sync)", "success");
+      showToast(isEdit ? "Entry encrypted & updated" : "Entry encrypted & saved", "success");
     });
 
-    // --- SECURITY TAB (2FA & FIREBASE AUTH PASSWORD CHANGE) ---
+    // --- SECURITY TAB (BOUND ONCE) ---
     function renderSecurityTab() {
       const u = state.currentUser;
       if (!u) return;
@@ -2228,10 +2354,10 @@
       document.getElementById("twofa-setup-panel").classList.add("hidden");
       if (u.twoFactorEnabled) {
         badge.textContent = "Active";
-        badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400";
+        badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 shrink-0";
       } else {
         badge.textContent = "Disabled";
-        badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-800 text-zinc-400";
+        badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-800 text-zinc-400 shrink-0";
       }
     }
 
@@ -2290,6 +2416,7 @@
         const email = userIdToAuthEmail(state.currentUser.userId);
         await signInWithEmailAndPassword(state.auth, email, cur);
         await updatePassword(state.auth.currentUser, next);
+        state.vaultEncryptionSecret = `${state.currentUser.userId}:${next}`;
         await recordDelta("UPDATE", "users", state.currentUser.userId, { updatedAt: new Date().toISOString() }, "Firebase Auth Password Changed");
         e.target.reset();
         showToast("Password updated in Firebase Auth!", "success");
@@ -2300,7 +2427,7 @@
       }
     });
 
-    // --- ADMIN PANEL (SECONDARY APP USER PROVISIONING) ---
+    // --- ADMIN PANEL (BOUND ONCE) ---
     async function provisionAuthAccount(uid, password) {
       const cfg = getEffectiveFirebaseConfig();
       const secondaryApp = initializeApp(cfg, `saffron-prov-${Date.now()}`);
@@ -2357,7 +2484,7 @@
         await provisionAuthAccount(uid, password);
       } catch (err) {
         const msg = err?.code === "auth/operation-not-allowed"
-          ? "Enable Email/Password sign-up temporarily or create the user in Firebase Console -> Authentication."
+          ? "Create the user in Firebase Console -> Authentication -> Users first."
           : (err?.message || err?.code);
         showToast(`Auth creation failed: ${msg}`, "error");
         return;
@@ -2390,8 +2517,8 @@
           : (d.op === "UPDATE" || d.op === "SOFT_DELETE")
             ? "text-saffron-400"
             : "text-red-400";
-        return `<div class="flex items-center justify-between gap-2 text-zinc-400 border-b border-zinc-900 pb-1">
-          <span><strong class="${badgeColor}">${d.op}</strong> [${d.collection}/${escapeHTML(d.docId)}] by @${escapeHTML(d.actor)} ${d.meta ? `<span class="text-zinc-500">(${escapeHTML(d.meta)})</span>` : ""}</span>
+        return `<div class="flex items-baseline justify-between gap-2 text-zinc-400 border-b border-zinc-900 pb-1">
+          <span class="min-w-0 break-words"><strong class="${badgeColor}">${d.op}</strong> [${d.collection}/${escapeHTML(d.docId)}] by @${escapeHTML(d.actor)} ${d.meta ? `<span class="text-zinc-500">(${escapeHTML(d.meta)})</span>` : ""}</span>
           <span class="text-zinc-600 shrink-0">${new Date(d.timestamp).toLocaleTimeString()}</span>
         </div>`;
       }).join("");
@@ -2442,7 +2569,7 @@
           <td class="py-2.5 px-3">${roleBadge}</td>
           <td class="py-2.5 px-3">${u.twoFactorEnabled ? '<span class="text-emerald-400">Enabled</span>' : '<span class="text-zinc-500">Off</span>'}</td>
           <td class="py-2.5 px-3 text-zinc-300">${activeCount} active <span class="text-amber-400/80">(${trashCount} trash)</span></td>
-          <td class="py-2.5 px-3 text-right space-x-2">${rowActions}</td>
+          <td class="py-2.5 px-3 text-right space-x-2 whitespace-nowrap">${rowActions}</td>
         </tr>`;
       }).join("");
 
@@ -2465,7 +2592,6 @@
       renderAdminPanel();
     });
 
-    // User table actions
     document.getElementById("admin-users-tbody").addEventListener("click", async (e) => {
       const roleBtn = e.target.closest(".toggle-role-btn");
       if (roleBtn) {
@@ -2572,7 +2698,7 @@
       showToast(`Permanently purged all ${all.length} vault entries.`, "success");
     });
 
-    // Export / Import Backups
+    // Export / Import Backups (Bound Once)
     function downloadJSON(filename, obj) {
       const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -2612,7 +2738,8 @@
         if (data.items) {
           for (const [iid, iObj] of Object.entries(data.items)) {
             state.items[iid] = iObj;
-            await recordDelta("ADD", "items", iid, iObj, `Restored "${iObj.title}" from JSON`);
+            const encObj = await encodeVaultRecordForStorage(iObj);
+            await recordDelta("ADD", "items", iid, encObj, `Restored "${iObj.title}" from JSON`);
           }
           safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
         }
