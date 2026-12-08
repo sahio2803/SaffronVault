@@ -78,7 +78,8 @@
       appId: "1:918087742936:web:806ff617dd17e8b751eead"
     };
     window.VAULT_NAMESPACE = "saffron-vault-prod";
-    window.VAULT_VERSION = "v3.1f";
+    window.VAULT_AUTH_DOMAIN = "saffronvault.local";
+    window.VAULT_VERSION = "v3.2";
     window.TRASH_RETENTION_DAYS = 30;
   </script>
 
@@ -186,7 +187,7 @@
         </div>
         <button id="open-cloud-btn-login" class="px-2.5 py-1.5 rounded-lg bg-obsidian-950 border border-zinc-800 hover:border-saffron-500/60 text-[11px] font-medium flex items-center gap-1.5 text-zinc-300 transition">
           <span id="login-sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
-          <span id="login-sync-label">Connecting...</span>
+          <span id="login-sync-label">Ready</span>
         </button>
       </div>
 
@@ -206,7 +207,7 @@
           </div>
         </div>
         <p id="login-error" class="hidden text-xs text-red-400 bg-red-950/40 border border-red-900/50 rounded-lg px-3 py-2"></p>
-        <button type="submit" class="w-full py-2.5 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-sm transition shadow-lg shadow-saffron-500/20">
+        <button id="login-submit-btn" type="submit" class="w-full py-2.5 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-sm transition shadow-lg shadow-saffron-500/20">
           Unlock Vault
         </button>
       </form>
@@ -229,9 +230,9 @@
       </form>
 
       <div class="mt-5 pt-4 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-500">
-        <span>Accounts are provisioned by Admin only</span>
+        <span>Firebase Auth Protected</span>
         <div class="flex items-center gap-2 font-mono">
-          <span id="login-version-badge" class="px-1.5 py-0.5 rounded bg-saffron-500/15 text-saffron-400 border border-saffron-500/30">v3.1</span>
+          <span id="login-version-badge" class="px-1.5 py-0.5 rounded bg-saffron-500/15 text-saffron-400 border border-saffron-500/30">v3.2</span>
           <span class="text-zinc-400">safronvault</span>
         </div>
       </div>
@@ -398,15 +399,15 @@
 
         <div class="bg-obsidian-900 border border-zinc-800 rounded-2xl p-6 space-y-4">
           <h2 class="text-base font-bold text-white">Change Account Password</h2>
-          <p class="text-xs text-zinc-400">Update your login password. Changes sync immediately.</p>
+          <p class="text-xs text-zinc-400">Update your Firebase Authentication login password (minimum 6 characters).</p>
           <form id="change-pass-form" class="space-y-3 pt-1">
             <div>
               <label class="block text-xs text-zinc-400 mb-1">Current Password</label>
               <input id="cur-pass-input" type="password" required class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-saffron-500" />
             </div>
             <div>
-              <label class="block text-xs text-zinc-400 mb-1">New Password</label>
-              <input id="new-pass-input" type="password" required minlength="4" class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-saffron-500" />
+              <label class="block text-xs text-zinc-400 mb-1">New Password (min 6 chars)</label>
+              <input id="new-pass-input" type="password" required minlength="6" class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-saffron-500" />
             </div>
             <button type="submit" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-saffron-500 hover:text-black text-white font-semibold text-xs transition">
               Update Password
@@ -445,8 +446,8 @@
               </div>
             </div>
             <div id="custom-pass-wrapper" class="hidden">
-              <label class="block text-xs text-zinc-400 mb-1">Custom Password</label>
-              <input id="new-user-custom-pass" type="text" placeholder="Enter custom password"
+              <label class="block text-xs text-zinc-400 mb-1">Custom Password (min 6 chars)</label>
+              <input id="new-user-custom-pass" type="text" minlength="6" placeholder="Enter custom password"
                 class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-saffron-500" />
             </div>
             <button type="submit" class="w-full py-2.5 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-xs transition">
@@ -617,7 +618,7 @@
           </div>
         </div>
 
-        <!-- Dynamic Compact Rounded Notes Builder (Click #1 to customize label + [ rounded input ]) -->
+        <!-- Dynamic Compact Rounded Notes Builder -->
         <div class="space-y-2">
           <div class="flex items-center justify-between">
             <label id="entry-notes-label" class="block text-xs text-zinc-400">Notes (Click #1 to label note)</label>
@@ -659,12 +660,27 @@
   <script type="module">
     import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import {
-      initializeFirestore, getFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDocs, onSnapshot
+      getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updatePassword, signOut
+    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import {
+      initializeFirestore, getFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const THIRTY_DAYS_MS = (window.TRASH_RETENTION_DAYS || 30) * 24 * 60 * 60 * 1000;
+    const AUTH_DOMAIN_SUFFIX = window.VAULT_AUTH_DOMAIN || "saffronvault.local";
 
-    // --- SAFE SANDBOXED STORAGE (Prevents SecurityError in Google Sites iframe) ---
+    function userIdToAuthEmail(uid) {
+      const clean = String(uid || "").trim().toLowerCase();
+      if (!clean) return "";
+      return clean.includes("@") ? clean : `${clean}@${AUTH_DOMAIN_SUFFIX}`;
+    }
+
+    function authEmailToUserId(email) {
+      const clean = String(email || "").trim().toLowerCase();
+      return clean.includes("@") ? clean.split("@")[0] : clean;
+    }
+
+    // --- SAFE SANDBOXED STORAGE ---
     const memoryStorage = {};
     function safeLocalGet(key, fallback) {
       try {
@@ -795,7 +811,7 @@
       return false;
     }
 
-    // --- PER-ACTION PASSWORD GATE FOR ASSIGNED ADMINS ---
+    // --- PER-ACTION PASSWORD GATE FOR ASSIGNED ADMINS (Re-authenticates against Firebase Auth) ---
     function requireAdminActionAuth(actionDescription) {
       return new Promise((resolve) => {
         if (!hasAdminPrivileges()) {
@@ -828,12 +844,13 @@
           resolve(ok);
         };
 
-        const onSubmit = (e) => {
+        const onSubmit = async (e) => {
           e.preventDefault();
-          const latestMe = state.users[state.currentUser.userId] || state.currentUser;
-          if (input.value === latestMe.password) {
+          try {
+            const email = userIdToAuthEmail(state.currentUser.userId);
+            await signInWithEmailAndPassword(state.auth, email, input.value);
             cleanup(true);
-          } else {
+          } catch {
             errEl.classList.remove("hidden");
             input.value = "";
             input.focus();
@@ -930,6 +947,7 @@
       passMode: "default",
       cloudEnabled: false,
       firebaseApp: null,
+      auth: null,
       db: null,
       unsubs: [],
       lastCloudError: "None",
@@ -949,22 +967,34 @@
       setTimeout(() => el.remove(), 2600);
     }
 
-    function ensureDefaultAdmin() {
-      if (!state.users["admin"]) {
-        state.users["admin"] = {
-          userId: "admin",
-          password: "admin@lock",
-          role: "admin",
-          twoFactorEnabled: false,
-          twoFactorSecret: "",
-          cardLayout: { order: [], pinned: [] },
-          createdAt: new Date().toISOString()
-        };
-        safeLocalSet(STORAGE_KEYS.USERS, state.users);
-        if (state.cloudEnabled && state.db) {
-          setDoc(doc(state.db, "saffron_vault", state.ns, "users", "admin"), state.users["admin"]).catch(() => {});
+    async function ensureUserProfileDoc(uid) {
+      if (state.users[uid]) return state.users[uid];
+      const profileRef = doc(state.db, "saffron_vault", state.ns, "users", uid);
+      try {
+        const existingSnap = await getDoc(profileRef);
+        if (existingSnap.exists()) {
+          state.users[uid] = existingSnap.data();
+          safeLocalSet(STORAGE_KEYS.USERS, state.users);
+          return state.users[uid];
         }
+      } catch (err) {
+        console.warn("Could not read existing user profile doc:", err);
       }
+
+      const freshProfile = {
+        userId: uid,
+        role: uid === "admin" ? "admin" : "user",
+        twoFactorEnabled: false,
+        twoFactorSecret: "",
+        cardLayout: { order: [], pinned: [] },
+        createdAt: new Date().toISOString()
+      };
+      state.users[uid] = freshProfile;
+      safeLocalSet(STORAGE_KEYS.USERS, state.users);
+      if (state.cloudEnabled && state.db) {
+        await setDoc(profileRef, freshProfile).catch(() => {});
+      }
+      return freshProfile;
     }
 
     // --- PER-USER CARD ORDER & PINNING HELPERS ---
@@ -1064,7 +1094,7 @@
       }
     }
 
-    // --- TWO-TIER RESILIENT CLOUD INITIALIZATION (Iframe-Safe + Timeout + Fallback) ---
+    // --- FIREBASE SDK INITIALIZATION (AUTH-GATED FIRESTORE) ---
     function getEffectiveFirebaseConfig() {
       const saved = safeLocalGet(STORAGE_KEYS.CLOUD_CFG, null);
       if (saved && saved.apiKey && saved.projectId) return saved;
@@ -1090,31 +1120,13 @@
       }
     }
 
-    function withTimeout(promise, ms = 8000) {
-      return Promise.race([
-        promise,
-        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout (8s) — check network or Firestore rules")), ms))
-      ]);
-    }
-
-    async function tryConnectFirestore(cfg, forceLongPolling = true) {
-      if (state.firebaseApp) {
-        try { await deleteApp(state.firebaseApp); } catch {}
-        state.firebaseApp = null;
-        state.db = null;
-      }
-      const app = initializeApp(cfg, `saffron-${forceLongPolling ? "lp" : "std"}-${Date.now()}`);
-      const db = forceLongPolling
-        ? initializeFirestore(app, { localCache: memoryLocalCache(), experimentalForceLongPolling: true })
-        : getFirestore(app);
-
-      const usersSnap = await withTimeout(getDocs(collection(db, "saffron_vault", state.ns, "users")), 8000);
-      return { app, db, usersSnap };
+    function stopFirestoreListeners() {
+      state.unsubs.forEach(fn => { try { fn(); } catch {} });
+      state.unsubs = [];
     }
 
     async function initCloudIfConfigured() {
-      state.unsubs.forEach(fn => { try { fn(); } catch {} });
-      state.unsubs = [];
+      stopFirestoreListeners();
 
       const cfg = getEffectiveFirebaseConfig();
       if (!cfg) {
@@ -1123,33 +1135,76 @@
       }
 
       try {
-        updateSyncIndicators(false, "Connecting...", `Status: Connecting to <strong>${cfg.projectId}</strong>...`);
-
-        let conn;
-        try {
-          // Tier 1: Forced Long-Polling + In-Memory Cache (Best for Google Sites null-origin iframes)
-          conn = await tryConnectFirestore(cfg, true);
-        } catch (firstErr) {
-          console.warn("Long-polling attempt failed, trying standard Firestore transport...", firstErr);
-          // Tier 2: Standard Firestore transport fallback
-          conn = await tryConnectFirestore(cfg, false);
+        if (state.firebaseApp) {
+          try { await deleteApp(state.firebaseApp); } catch {}
+          state.firebaseApp = null;
+          state.auth = null;
+          state.db = null;
         }
 
-        state.firebaseApp = conn.app;
-        state.db = conn.db;
+        const app = initializeApp(cfg, `saffron-main-${Date.now()}`);
+        const auth = getAuth(app);
+        const db = initializeFirestore(app, {
+          localCache: memoryLocalCache(),
+          experimentalForceLongPolling: true
+        });
+
+        state.firebaseApp = app;
+        state.auth = auth;
+        state.db = db;
         state.cloudEnabled = true;
         state.lastCloudError = "None";
-        updateSyncIndicators(true, "Cloud Synced", `Status: <span class="text-emerald-400">Connected & Synced</span><br/>Project: ${cfg.projectId} | Namespace: ${state.ns}`);
 
-        conn.usersSnap.forEach(d => { state.users[d.id] = d.data(); });
-        ensureDefaultAdmin();
+        updateSyncIndicators(
+          true,
+          "Auth Ready",
+          `Status: <span class="text-emerald-400">Firebase Auth Ready</span><br/>Project: ${cfg.projectId} | Namespace: ${state.ns}<br/><span class="text-zinc-500">Sign in to open encrypted Firestore sync.</span>`
+        );
+      } catch (e) {
+        console.error("Firebase SDK init failed:", e);
+        state.cloudEnabled = false;
+        const reason = e?.code || e?.message || "Unknown init error";
+        state.lastCloudError = reason;
+        updateSyncIndicators(
+          false,
+          "Cloud Error",
+          `Status: <span class="text-red-400">Initialization Failed</span><br/>Reason: ${escapeHTML(reason)}`
+        );
+      }
+    }
+
+    async function startFirestoreListeners() {
+      stopFirestoreListeners();
+      if (!state.cloudEnabled || !state.db || !state.auth?.currentUser) return;
+
+      const cfg = getEffectiveFirebaseConfig();
+      try {
+        // Initial fetch after Firebase Auth sign-in
+        const [usersSnap, itemsSnap] = await Promise.all([
+          getDocs(collection(state.db, "saffron_vault", state.ns, "users")),
+          getDocs(collection(state.db, "saffron_vault", state.ns, "items"))
+        ]);
+
+        const loadedUsers = {};
+        usersSnap.forEach(d => { loadedUsers[d.id] = d.data(); });
+        state.users = loadedUsers;
         safeLocalSet(STORAGE_KEYS.USERS, state.users);
+
+        const loadedItems = {};
+        itemsSnap.forEach(d => { loadedItems[d.id] = d.data(); });
+        state.items = loadedItems;
+        safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
+
+        updateSyncIndicators(
+          true,
+          "Cloud Synced",
+          `Status: <span class="text-emerald-400">Authenticated & Synced</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
+        );
 
         const unsubUsers = onSnapshot(collection(state.db, "saffron_vault", state.ns, "users"), snap => {
           const freshUsers = {};
           snap.forEach(d => { freshUsers[d.id] = d.data(); });
           state.users = freshUsers;
-          ensureDefaultAdmin();
           safeLocalSet(STORAGE_KEYS.USERS, state.users);
           if (state.currentUser) {
             if (!state.users[state.currentUser.userId]) {
@@ -1162,9 +1217,7 @@
             renderVault();
             if (hasAdminPrivileges()) renderAdminPanel();
           }
-        }, err => {
-          console.error("Users listener error:", err);
-        });
+        }, err => console.error("Users listener error:", err));
 
         const unsubItems = onSnapshot(collection(state.db, "saffron_vault", state.ns, "items"), snap => {
           const fresh = {};
@@ -1174,35 +1227,32 @@
           if (state.currentUser) {
             refreshAllViews();
           }
-        }, err => {
-          console.error("Items listener error:", err);
-        });
+        }, err => console.error("Items listener error:", err));
 
-        const unsubDeltas = onSnapshot(collection(state.db, "saffron_vault", state.ns, "deltas"), snap => {
-          const logs = [];
-          snap.forEach(d => logs.push(d.data()));
-          logs.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
-          if (logs.length) {
-            state.deltas = logs.slice(0, 300);
-            safeLocalSet(STORAGE_KEYS.DELTAS, state.deltas);
-            renderDeltaLog();
-          }
-        }, err => {
-          console.error("Deltas listener error:", err);
-        });
+        state.unsubs.push(unsubUsers, unsubItems);
 
-        state.unsubs.push(unsubUsers, unsubItems, unsubDeltas);
-      } catch (e) {
-        console.error("Firebase connection failed:", e);
-        state.cloudEnabled = false;
-        const reason = e?.code || e?.message || "Unknown connection error";
-        state.lastCloudError = reason;
+        if (hasAdminPrivileges()) {
+          const unsubDeltas = onSnapshot(collection(state.db, "saffron_vault", state.ns, "deltas"), snap => {
+            const logs = [];
+            snap.forEach(d => logs.push(d.data()));
+            logs.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
+            if (logs.length) {
+              state.deltas = logs.slice(0, 300);
+              safeLocalSet(STORAGE_KEYS.DELTAS, state.deltas);
+              renderDeltaLog();
+            }
+          }, err => console.error("Deltas listener error:", err));
+          state.unsubs.push(unsubDeltas);
+        }
+      } catch (err) {
+        console.error("Post-auth Firestore sync error:", err);
+        const reason = err?.code || err?.message || "Permission denied";
         updateSyncIndicators(
           false,
-          "Cloud Error",
-          `Status: <span class="text-red-400">Connection Failed</span><br/>Reason: ${escapeHTML(reason)}<br/><span class="text-zinc-500">Verify Firestore Rules allow /saffron_vault/{document=**}</span>`
+          "Rules Blocked",
+          `Status: <span class="text-red-400">Firestore Sync Error</span><br/>Reason: ${escapeHTML(reason)}`
         );
-        showToast(`Cloud sync error (${reason}). Click status pill for details.`, "error");
+        showToast(`Firestore error: ${reason}`, "error");
       }
     }
 
@@ -1214,7 +1264,7 @@
       }
     }
 
-    // --- AUTHENTICATION FLOW ---
+    // --- AUTHENTICATION FLOW (FIREBASE AUTH) ---
     document.getElementById("toggle-login-pass").addEventListener("click", () => {
       const inp = document.getElementById("login-password");
       const btn = document.getElementById("toggle-login-pass");
@@ -1224,28 +1274,52 @@
 
     document.getElementById("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const uid = document.getElementById("login-userid").value.trim();
+      const rawInput = document.getElementById("login-userid").value.trim();
       const pass = document.getElementById("login-password").value;
       const errEl = document.getElementById("login-error");
+      const submitBtn = document.getElementById("login-submit-btn");
       errEl.classList.add("hidden");
 
-      const user = state.users[uid];
-      if (!user || user.password !== pass) {
-        errEl.textContent = "Invalid User ID or Password.";
+      if (!state.auth) {
+        errEl.textContent = "Firebase Auth is not initialized.";
         errEl.classList.remove("hidden");
         return;
       }
 
-      if (user.twoFactorEnabled && user.twoFactorSecret) {
-        state.pending2FAUser = user;
-        document.getElementById("totp-user-display").textContent = user.userId;
-        document.getElementById("login-form").classList.add("hidden");
-        document.getElementById("totp-verify-form").classList.remove("hidden");
-        document.getElementById("totp-code-input").focus();
-        return;
-      }
+      const authEmail = userIdToAuthEmail(rawInput);
+      const uid = authEmailToUserId(authEmail);
 
-      completeLogin(user);
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Authenticating...";
+
+      try {
+        await signInWithEmailAndPassword(state.auth, authEmail, pass);
+        const userProfile = await ensureUserProfileDoc(uid);
+
+        if (userProfile.twoFactorEnabled && userProfile.twoFactorSecret) {
+          state.pending2FAUser = userProfile;
+          document.getElementById("totp-user-display").textContent = userProfile.userId;
+          document.getElementById("login-form").classList.add("hidden");
+          document.getElementById("totp-verify-form").classList.remove("hidden");
+          document.getElementById("totp-code-input").focus();
+          return;
+        }
+
+        await completeLogin(userProfile);
+      } catch (err) {
+        const code = err?.code || "";
+        if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+          errEl.textContent = "Invalid User ID or Password.";
+        } else if (code === "auth/too-many-requests") {
+          errEl.textContent = "Too many failed attempts. Please wait a moment and try again.";
+        } else {
+          errEl.textContent = `Sign-in failed: ${err?.message || code}`;
+        }
+        errEl.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Unlock Vault";
+      }
     });
 
     document.getElementById("totp-verify-form").addEventListener("submit", async (e) => {
@@ -1263,11 +1337,14 @@
       const user = state.pending2FAUser;
       state.pending2FAUser = null;
       document.getElementById("totp-code-input").value = "";
-      completeLogin(user);
+      await completeLogin(user);
     });
 
-    document.getElementById("cancel-totp-btn").addEventListener("click", () => {
+    document.getElementById("cancel-totp-btn").addEventListener("click", async () => {
       state.pending2FAUser = null;
+      if (state.auth) {
+        try { await signOut(state.auth); } catch {}
+      }
       document.getElementById("totp-verify-form").classList.add("hidden");
       document.getElementById("login-form").classList.remove("hidden");
     });
@@ -1291,27 +1368,34 @@
       document.getElementById("new-user-role-wrapper").classList.toggle("hidden", !root);
     }
 
-    function completeLogin(user) {
+    async function completeLogin(user) {
       state.currentUser = user;
       state.arrangeMode = false;
       updateArrangeButtonUI();
       document.getElementById("auth-view").classList.add("hidden");
       document.getElementById("app-view").classList.remove("hidden");
       applyRoleUI();
+      await startFirestoreListeners();
       switchTab("vault");
       refreshAllViews();
       renderSecurityTab();
       showToast(`Welcome back, ${user.userId}`, "success");
     }
 
-    document.getElementById("logout-btn").addEventListener("click", () => {
+    document.getElementById("logout-btn").addEventListener("click", async () => {
+      stopFirestoreListeners();
+      if (state.auth) {
+        try { await signOut(state.auth); } catch {}
+      }
       state.currentUser = null;
       state.arrangeMode = false;
+      state.items = {};
       document.getElementById("login-password").value = "";
       document.getElementById("app-view").classList.add("hidden");
       document.getElementById("auth-view").classList.remove("hidden");
       document.getElementById("totp-verify-form").classList.add("hidden");
       document.getElementById("login-form").classList.remove("hidden");
+      updateSyncIndicators(true, "Auth Ready");
     });
 
     // --- TABS ---
@@ -1333,7 +1417,7 @@
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
 
-    // --- ARRANGE MODE CONTROLS (DRAG-AND-DROP + PIN + STEP ARROWS) ---
+    // --- ARRANGE MODE CONTROLS ---
     function updateArrangeButtonUI() {
       const btn = document.getElementById("toggle-arrange-btn");
       const hint = document.getElementById("vault-mode-hint");
@@ -1395,7 +1479,6 @@
       renderVault();
     }
 
-    // Drag-and-Drop listeners on Vault Grid
     document.addEventListener("dragstart", (e) => {
       const card = e.target.closest(".vault-arrangeable-card");
       if (!card || !state.arrangeMode) return;
@@ -1549,7 +1632,6 @@
         ? `<span class="px-2 py-0.5 rounded text-[10px] font-semibold ${daysLeft > 0 ? "bg-amber-500/20 text-amber-300" : "bg-red-500/20 text-red-300"}">${daysLeft > 0 ? `${daysLeft}d left to restore` : "Expired (>30d)"}</span>`
         : "";
 
-      // Arrange Controls Bar (shown at top of card when Arrange Mode is active)
       const arrangeBar = showArrange ? `
         <div class="flex items-center justify-between bg-obsidian-950 border border-saffron-500/35 rounded-xl px-2.5 py-1.5 text-[11px]">
           <span class="font-mono text-saffron-400 font-semibold flex items-center gap-1">⋮⋮ #${cardIdx + 1}</span>
@@ -1646,7 +1728,6 @@
         `;
       }
 
-      // Compact Rounded Note Rows
       const notesArr = getItemNotesArray(item);
       const notesBlock = notesArr.length ? `
         <div class="space-y-1.5 pt-0.5">
@@ -1661,7 +1742,6 @@
         </div>
       ` : "";
 
-      // Action buttons
       let actionButtons = "";
       if (!isOwner && !isAdminInspector) {
         actionButtons = `<span class="text-zinc-500 italic">Shared View</span>`;
@@ -1714,7 +1794,7 @@
       if (e.target === lightboxModal) lightboxModal.classList.add("hidden");
     });
 
-    // --- GLOBAL CLICK HANDLER (ARRANGE BUTTONS, TAP-TO-COPY & ITEM ACTIONS) ---
+    // --- GLOBAL CLICK HANDLER ---
     document.addEventListener("click", async (e) => {
       const arrBtn = e.target.closest(".arrange-act-btn");
       if (arrBtn && state.arrangeMode) {
@@ -1788,7 +1868,6 @@
         return;
       }
 
-      // 1. Soft Delete (moves to 30-day Trash)
       const softDelBtn = e.target.closest(".soft-del-btn");
       if (softDelBtn) {
         const id = softDelBtn.dataset.softDelId;
@@ -1808,7 +1887,6 @@
         return;
       }
 
-      // 2. Restore from 30-day Trash
       const restoreBtn = e.target.closest(".restore-entry-btn");
       if (restoreBtn) {
         const id = restoreBtn.dataset.restoreId;
@@ -1836,7 +1914,6 @@
         return;
       }
 
-      // 3. Admin-Only Permanent Delete
       const permDelBtn = e.target.closest(".perm-del-btn");
       if (permDelBtn) {
         if (!hasAdminPrivileges()) {
@@ -1867,7 +1944,6 @@
       }
     });
 
-    // Admin: Empty ALL trash items immediately
     document.getElementById("admin-empty-trash-btn").addEventListener("click", async () => {
       if (!hasAdminPrivileges()) return;
       const allTrashed = Object.values(state.items).filter(i => Boolean(i.deletedAt));
@@ -1894,7 +1970,6 @@
       showToast(`Permanently purged ${allTrashed.length} trashed record(s).`, "success");
     });
 
-    // Admin: Purge all items older than 30 days in Trash
     document.getElementById("admin-purge-expired-btn").addEventListener("click", async () => {
       if (!hasAdminPrivileges()) return;
       const expired = Object.values(state.items).filter(i => i.deletedAt && !isWithin30Days(i));
@@ -2143,7 +2218,7 @@
       showToast(isEdit ? "Entry updated (granular sync)" : "Entry added (granular sync)", "success");
     });
 
-    // --- SECURITY TAB (2FA & PASSWORD) ---
+    // --- SECURITY TAB (2FA & FIREBASE AUTH PASSWORD CHANGE) ---
     function renderSecurityTab() {
       const u = state.currentUser;
       if (!u) return;
@@ -2207,20 +2282,37 @@
       e.preventDefault();
       const cur = document.getElementById("cur-pass-input").value;
       const next = document.getElementById("new-pass-input").value;
-      const u = state.users[state.currentUser.userId];
-      if (u.password !== cur) {
-        showToast("Current password is incorrect", "error");
+      if (!state.auth?.currentUser) {
+        showToast("Not signed in to Firebase Auth.", "error");
         return;
       }
-      u.password = next;
-      state.currentUser = u;
-      safeLocalSet(STORAGE_KEYS.USERS, state.users);
-      await recordDelta("UPDATE", "users", u.userId, { password: next }, "Password Changed");
-      e.target.reset();
-      showToast("Password updated", "success");
+      try {
+        const email = userIdToAuthEmail(state.currentUser.userId);
+        await signInWithEmailAndPassword(state.auth, email, cur);
+        await updatePassword(state.auth.currentUser, next);
+        await recordDelta("UPDATE", "users", state.currentUser.userId, { updatedAt: new Date().toISOString() }, "Firebase Auth Password Changed");
+        e.target.reset();
+        showToast("Password updated in Firebase Auth!", "success");
+      } catch (err) {
+        showToast(err?.code === "auth/wrong-password" || err?.code === "auth/invalid-credential"
+          ? "Current password is incorrect."
+          : `Password update failed: ${err?.message || err?.code}`, "error");
+      }
     });
 
-    // --- ADMIN PANEL ---
+    // --- ADMIN PANEL (SECONDARY APP USER PROVISIONING) ---
+    async function provisionAuthAccount(uid, password) {
+      const cfg = getEffectiveFirebaseConfig();
+      const secondaryApp = initializeApp(cfg, `saffron-prov-${Date.now()}`);
+      try {
+        const secondaryAuth = getAuth(secondaryApp);
+        await createUserWithEmailAndPassword(secondaryAuth, userIdToAuthEmail(uid), password);
+        await signOut(secondaryAuth);
+      } finally {
+        await deleteApp(secondaryApp);
+      }
+    }
+
     document.getElementById("pass-mode-default").addEventListener("click", () => {
       state.passMode = "default";
       document.getElementById("custom-pass-wrapper").classList.add("hidden");
@@ -2240,7 +2332,7 @@
         showToast("Only Admin can create users.", "error");
         return;
       }
-      const uid = document.getElementById("new-user-id").value.trim();
+      const uid = document.getElementById("new-user-id").value.trim().toLowerCase();
       if (!uid) return;
       if (state.users[uid]) {
         showToast("User ID already exists", "error");
@@ -2249,8 +2341,8 @@
       const password = state.passMode === "default"
         ? "Login@123"
         : document.getElementById("new-user-custom-pass").value.trim();
-      if (!password) {
-        showToast("Please enter a custom password", "error");
+      if (password.length < 6) {
+        showToast("Password must be at least 6 characters for Firebase Auth.", "error");
         return;
       }
 
@@ -2261,9 +2353,18 @@
       const verified = await requireAdminActionAuth(`Create user account "@${uid}"`);
       if (!verified) return;
 
+      try {
+        await provisionAuthAccount(uid, password);
+      } catch (err) {
+        const msg = err?.code === "auth/operation-not-allowed"
+          ? "Enable Email/Password sign-up temporarily or create the user in Firebase Console -> Authentication."
+          : (err?.message || err?.code);
+        showToast(`Auth creation failed: ${msg}`, "error");
+        return;
+      }
+
       const newUser = {
         userId: uid,
-        password,
         role: selectedRole,
         twoFactorEnabled: false,
         twoFactorSecret: "",
@@ -2332,7 +2433,6 @@
           const canManageTarget = root || !isTargetSub;
           rowActions = canManageTarget ? `
             ${roleToggleBtn}
-            <button data-reset-user="${escapeHTML(u.userId)}" class="reset-pass-btn text-saffron-400 hover:underline">Reset to Login@123</button>
             <button data-del-user="${escapeHTML(u.userId)}" class="del-user-btn text-red-400 hover:underline">Delete User & Data</button>
           ` : `<span class="text-zinc-500 italic">Admin</span>`;
         }
@@ -2384,18 +2484,6 @@
         showToast(nextRole === "subadmin" ? `@${uid} set to ADMIN` : `@${uid} set to USER`, "success");
       }
 
-      const resetBtn = e.target.closest(".reset-pass-btn");
-      if (resetBtn) {
-        const uid = resetBtn.dataset.resetUser;
-        const verified = await requireAdminActionAuth(`Reset password for "@${uid}" to Login@123`);
-        if (!verified) return;
-
-        state.users[uid].password = "Login@123";
-        safeLocalSet(STORAGE_KEYS.USERS, state.users);
-        await recordDelta("UPDATE", "users", uid, { password: "Login@123" }, `Reset password for @${uid}`);
-        showToast(`Reset ${uid}'s password to Login@123`, "success");
-      }
-
       const delBtn = e.target.closest(".del-user-btn");
       if (delBtn) {
         const uid = delBtn.dataset.delUser;
@@ -2404,7 +2492,7 @@
 
         const approved = await askConfirmation(
           `Delete User @${uid}?`,
-          `Permanently delete user "${uid}" AND erase all their saved vault entries?`,
+          `Remove user profile "${uid}" AND erase all their saved vault entries? (Also delete ${userIdToAuthEmail(uid)} in Firebase Console -> Authentication.)`,
           "Delete User & Data"
         );
         if (!approved) return;
@@ -2424,7 +2512,6 @@
       }
     });
 
-    // Admin: Delete ALL non-admin users & their data
     document.getElementById("delete-all-users-btn").addEventListener("click", async () => {
       if (!hasAdminPrivileges()) return;
       const targets = Object.values(state.users).filter(u =>
@@ -2439,7 +2526,7 @@
 
       const approved = await askConfirmation(
         "Delete All Users?",
-        `Permanently delete ALL ${targets.length} user(s) AND all their data?`,
+        `Permanently delete ALL ${targets.length} user profile(s) AND all their data?`,
         "Delete All Users"
       );
       if (!approved) return;
@@ -2459,7 +2546,6 @@
       showToast(`Deleted ${targets.length} user(s) and their data.`, "success");
     });
 
-    // Admin: Purge ALL vault data across all users
     document.getElementById("admin-delete-all-data-btn").addEventListener("click", async () => {
       if (!hasAdminPrivileges()) return;
       const all = Object.values(state.items);
@@ -2517,8 +2603,9 @@
         if (data.users) {
           for (const [uid, uObj] of Object.entries(data.users)) {
             if (uid === "admin" && !isRootAdmin()) continue;
-            state.users[uid] = uObj;
-            await recordDelta("ADD", "users", uid, uObj, `Restored user @${uid} from JSON`);
+            const { password: _stripped, ...safeUserObj } = uObj;
+            state.users[uid] = safeUserObj;
+            await recordDelta("ADD", "users", uid, safeUserObj, `Restored user profile @${uid} from JSON`);
           }
           safeLocalSet(STORAGE_KEYS.USERS, state.users);
         }
@@ -2572,10 +2659,7 @@
     });
 
     // --- BOOT ---
-    state.users = safeLocalGet(STORAGE_KEYS.USERS, {});
-    state.items = safeLocalGet(STORAGE_KEYS.ITEMS, {});
     state.deltas = safeLocalGet(STORAGE_KEYS.DELTAS, []);
-    ensureDefaultAdmin();
     const versionBadgeEl = document.getElementById("login-version-badge");
     if (versionBadgeEl && window.VAULT_VERSION) {
       versionBadgeEl.textContent = window.VAULT_VERSION;
