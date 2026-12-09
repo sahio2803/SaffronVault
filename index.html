@@ -67,7 +67,7 @@
 </head>
 <body class="min-h-screen flex flex-col antialiased selection:bg-saffron-500 selection:text-black">
 
-  <!-- FIREBASE & LOGIN REGULATOR CONFIG (v3.5) -->
+  <!-- FIREBASE & LOGIN REGULATOR CONFIG (v3.5 — Admin-Only Firestore EmailJS) -->
   <script>
     window.DEFAULT_FIREBASE_CONFIG = {
       apiKey: "AIzaSyCTpqFFmCtbL4Y-yW5h8P2Ee_sWidhUoSw",
@@ -82,15 +82,9 @@
     window.VAULT_VERSION = "v3.5";
     window.TRASH_RETENTION_DAYS = 30;
 
-    // Login Regulator Settings (5 failed attempts -> 15 min lockout + Email Alert)
+    // Login Regulator Settings (5 failed attempts -> 15 min lockout)
     window.MAX_LOGIN_ATTEMPTS = 5;
     window.LOCKOUT_DURATION_MS = 15 * 60 * 1000;
-    window.DEFAULT_ALERT_EMAIL_CONFIG = {
-      alertEmail: "guptasahil.200628@gmail.com",
-      emailjsServiceId: "",
-      emailjsTemplateId: "",
-      emailjsPublicKey: ""
-    };
   </script>
 
   <!-- Toast Container -->
@@ -503,15 +497,15 @@
         </div>
       </div>
 
-      <!-- Login Regulator & Email Alert Configuration -->
+      <!-- Admin-Only Firestore Login Regulator & Email Alert Configuration -->
       <div class="bg-obsidian-900 border border-zinc-800 rounded-2xl p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 class="text-sm font-bold text-white flex items-center gap-2">
               <span class="w-2 h-2 rounded-full bg-red-400"></span>
-              Login Regulator (5-Attempt User & IP Lockout + Email Alert)
+              Login Regulator (5-Attempt User & IP Lockout + Admin-Only EmailJS)
             </h3>
-            <p class="text-xs text-zinc-400 mt-0.5">Locks login for 15 minutes after 5 failed attempts by the same User ID or IP address and emails the alert address below.</p>
+            <p class="text-xs text-zinc-400 mt-0.5">Stored exclusively in admin-protected Firestore (<code class="text-zinc-300">settings/security_alert_config</code>) — never in HTML or localStorage.</p>
           </div>
           <div class="flex flex-wrap gap-2 shrink-0">
             <button id="test-alert-email-btn" type="button" class="px-3 py-1.5 rounded-lg bg-obsidian-950 hover:bg-zinc-800 border border-zinc-700 text-xs text-saffron-400 font-medium transition">
@@ -734,6 +728,15 @@
     const MAX_ATTEMPTS = window.MAX_LOGIN_ATTEMPTS || 5;
     const LOCKOUT_MS = window.LOCKOUT_DURATION_MS || (15 * 60 * 1000);
 
+    function createEmptyAlertConfig() {
+      return {
+        alertEmail: "",
+        emailjsServiceId: "",
+        emailjsTemplateId: "",
+        emailjsPublicKey: ""
+      };
+    }
+
     function userIdToAuthEmail(uid) {
       const clean = String(uid || "").trim().toLowerCase();
       if (!clean) return "";
@@ -768,6 +771,9 @@
       } catch {}
     }
 
+    // Remove any legacy cached alert config key from previous versions
+    safeLocalRemove("sv_alert_email_cfg_v1");
+
     // --- STORAGE KEYS & STATE ---
     const STORAGE_KEYS = {
       USERS: "sv_users_v3",
@@ -775,7 +781,6 @@
       DELTAS: "sv_deltas_v3",
       CLOUD_CFG: "sv_firebase_cfg_v3",
       LOCKOUTS: "sv_login_lockouts_v1",
-      ALERT_CFG: "sv_alert_email_cfg_v1",
       ALERTS_LOG: "sv_security_alerts_v1"
     };
 
@@ -784,6 +789,7 @@
       items: {},
       deltas: [],
       securityAlerts: [],
+      alertConfig: createEmptyAlertConfig(),
       clientIp: "unknown_ip",
       isLockedOut: false,
       isAuthenticating: false,
@@ -849,12 +855,10 @@
       return String(str || "unknown").toLowerCase().replace(/[^a-z0-9_-]/g, "_");
     }
 
+    // Reads EmailJS config strictly from in-memory admin session state (never HTML or localStorage)
     function getEffectiveAlertConfig() {
-      const saved = safeLocalGet(STORAGE_KEYS.ALERT_CFG, null);
-      return {
-        ...(window.DEFAULT_ALERT_EMAIL_CONFIG || {}),
-        ...(saved || {})
-      };
+      if (!hasAdminPrivileges()) return createEmptyAlertConfig();
+      return state.alertConfig || createEmptyAlertConfig();
     }
 
     async function fetchLimitBucket(bucketKey) {
@@ -945,7 +949,7 @@
         userId: uid,
         ip,
         attempts: Number(attempts) || MAX_ATTEMPTS,
-        recipientEmail: cfg.alertEmail || "Not configured",
+        recipientEmail: cfg.alertEmail || "Admin-only Firestore config",
         emailDelivered: false
       };
 
@@ -1029,14 +1033,14 @@
       if (ipBucket.lockedUntil && Date.now() < ipBucket.lockedUntil) {
         updateLockoutUI(
           ipBucket.lockedUntil,
-          `5 failed login attempts detected from IP (${state.clientIp}). Login locked for 15 minutes and an alert was dispatched.`
+          `5 failed login attempts detected from IP (${state.clientIp}). Login locked for 15 minutes.`
         );
         return true;
       }
       if (userBucket.lockedUntil && Date.now() < userBucket.lockedUntil) {
         updateLockoutUI(
           userBucket.lockedUntil,
-          `5 failed login attempts detected for User ID "@${uid}". Login locked for 15 minutes and an alert was dispatched.`
+          `5 failed login attempts detected for User ID "@${uid}". Login locked for 15 minutes.`
         );
         return true;
       }
@@ -1100,7 +1104,7 @@
       if (triggeredLockUntil) {
         updateLockoutUI(
           triggeredLockUntil,
-          `${triggeredReason}. Login is locked for 15 minutes and a security email alert was triggered.`
+          `${triggeredReason}. Login is locked for 15 minutes and a security alert was logged.`
         );
         return { locked: true, remaining: 0 };
       }
@@ -1747,6 +1751,25 @@
         state.unsubs.push(unsubUsers, unsubItems);
 
         if (hasAdminPrivileges()) {
+          // Fetch & listen to Admin-only EmailJS config exclusively after successful admin login
+          const alertCfgRef = doc(state.db, "saffron_vault", state.ns, "settings", "security_alert_config");
+          try {
+            const initialCfgSnap = await getDoc(alertCfgRef);
+            state.alertConfig = initialCfgSnap.exists()
+              ? { ...createEmptyAlertConfig(), ...initialCfgSnap.data() }
+              : createEmptyAlertConfig();
+            populateAlertConfigForm();
+          } catch (err) {
+            console.error("Initial alert config fetch error:", err);
+          }
+
+          const unsubAlertCfg = onSnapshot(alertCfgRef, snap => {
+            state.alertConfig = snap.exists()
+              ? { ...createEmptyAlertConfig(), ...snap.data() }
+              : createEmptyAlertConfig();
+            populateAlertConfigForm();
+          }, err => console.error("Alert config listener error:", err));
+
           const unsubDeltas = onSnapshot(collection(state.db, "saffron_vault", state.ns, "deltas"), snap => {
             const logs = [];
             snap.forEach(d => logs.push(d.data()));
@@ -1767,7 +1790,7 @@
             renderSecurityAlertsLog();
           }, err => console.error("Alerts listener error:", err));
 
-          state.unsubs.push(unsubDeltas, unsubAlerts);
+          state.unsubs.push(unsubAlertCfg, unsubDeltas, unsubAlerts);
         }
       } catch (err) {
         console.error("Post-auth Firestore sync error:", err);
@@ -1849,7 +1872,7 @@
         const code = err?.code || "";
 
         if (regStatus.locked) {
-          errEl.textContent = "Maximum 5 failed attempts reached. Login locked for 15 minutes and email alert triggered.";
+          errEl.textContent = "Maximum 5 failed attempts reached. Login locked for 15 minutes and security alert logged.";
         } else if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
           errEl.textContent = `Invalid User ID or Password. (${regStatus.remaining} attempt(s) remaining before 15-min lockout)`;
         } else if (code === "auth/too-many-requests") {
@@ -1877,7 +1900,7 @@
       if (!valid) {
         const regStatus = await recordFailedLoginAttempt(state.pending2FAUser.userId);
         errEl.textContent = regStatus.locked
-          ? "Maximum 5 failed attempts reached. Login locked and email alert sent."
+          ? "Maximum 5 failed attempts reached. Login locked and security alert logged."
           : `Invalid 6-digit authenticator code. (${regStatus.remaining} attempt(s) remaining)`;
         errEl.classList.remove("hidden");
         return;
@@ -1943,8 +1966,13 @@
       state.currentUser = null;
       state.pending2FAUser = null;
       state.vaultEncryptionSecret = null;
+      state.alertConfig = createEmptyAlertConfig();
       state.arrangeMode = false;
       state.items = {};
+      ["cfg-alert-email", "cfg-emailjs-service", "cfg-emailjs-template", "cfg-emailjs-pubkey"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+      });
       document.getElementById("login-password").value = "";
       document.getElementById("totp-code-input").value = "";
       document.getElementById("app-view").classList.add("hidden");
@@ -2939,7 +2967,7 @@
       showToast(`Created ${selectedRole === "subadmin" ? "Admin" : "user"} "${uid}"`, "success");
     });
 
-    // Regulator Config & Lockout Controls
+    // Admin-Only Firestore Regulator Config & Lockout Controls
     function populateAlertConfigForm() {
       const cfg = getEffectiveAlertConfig();
       document.getElementById("cfg-alert-email").value = cfg.alertEmail || "";
@@ -2950,16 +2978,31 @@
 
     document.getElementById("alert-config-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (!hasAdminPrivileges()) return;
+      if (!hasAdminPrivileges()) {
+        showToast("Admin login required.", "error");
+        return;
+      }
+      if (!state.cloudEnabled || !state.db) {
+        showToast("Connect to Firebase Firestore first.", "error");
+        return;
+      }
       const nextCfg = {
         alertEmail: document.getElementById("cfg-alert-email").value.trim(),
         emailjsServiceId: document.getElementById("cfg-emailjs-service").value.trim(),
         emailjsTemplateId: document.getElementById("cfg-emailjs-template").value.trim(),
-        emailjsPublicKey: document.getElementById("cfg-emailjs-pubkey").value.trim()
+        emailjsPublicKey: document.getElementById("cfg-emailjs-pubkey").value.trim(),
+        updatedBy: state.currentUser.userId,
+        updatedAt: new Date().toISOString()
       };
-      safeLocalSet(STORAGE_KEYS.ALERT_CFG, nextCfg);
-      await recordDelta("UPDATE", "settings", "security_alert_config", nextCfg, `Updated alert email to ${nextCfg.alertEmail}`);
-      showToast("Login regulator & email alert settings saved!", "success");
+      try {
+        await setDoc(doc(state.db, "saffron_vault", state.ns, "settings", "security_alert_config"), nextCfg);
+        state.alertConfig = nextCfg;
+        await recordDelta("UPDATE", "settings", "security_alert_config", { updatedBy: nextCfg.updatedBy, updatedAt: nextCfg.updatedAt }, `Updated admin-only EmailJS config (${nextCfg.alertEmail})`);
+        showToast("Saved to admin-only Firestore!", "success");
+      } catch (err) {
+        console.error("Failed to save alert config:", err);
+        showToast(`Failed to save config: ${err?.message || err?.code}`, "error");
+      }
     });
 
     document.getElementById("test-alert-email-btn").addEventListener("click", async () => {
@@ -2979,7 +3022,7 @@
       if (ok) {
         showToast(`Test alert email sent to ${cfg.alertEmail}!`, "success");
       } else {
-        showToast("Configure EmailJS Service ID, Template ID & Public Key to send live emails.", "error");
+        showToast("Save valid EmailJS Service ID, Template ID & Public Key in Firestore first.", "error");
       }
     });
 
@@ -3193,6 +3236,7 @@
       }
       const verified = await requireAdminActionAuth(`Purge all ${all.length} vault entry/entries`);
       if (!verified) return;
+
       const approved = await askConfirmation(
         "Purge All Vault Data?",
         `Permanently delete ALL ${all.length} vault entry/entries across ALL users? This cannot be undone.`,
