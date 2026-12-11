@@ -720,7 +720,7 @@
       getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updatePassword, signOut
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import {
-      initializeFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot
+      initializeFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const THIRTY_DAYS_MS = (window.TRASH_RETENTION_DAYS || 30) * 24 * 60 * 60 * 1000;
@@ -1605,7 +1605,9 @@
           if (op === "ADD") await setDoc(targetRef, payload);
           else if (op === "UPDATE" || op === "SOFT_DELETE" || op === "RESTORE") await updateDoc(targetRef, payload);
           else if (op === "PERMANENT_DELETE" || op === "DELETE") await deleteDoc(targetRef);
-          await setDoc(doc(state.db, "saffron_vault", state.ns, "deltas", deltaEntry.id), deltaEntry);
+          if (hasAdminPrivileges()) {
+            await setDoc(doc(state.db, "saffron_vault", state.ns, "deltas", deltaEntry.id), deltaEntry);
+          }
         } catch (err) {
           console.error("Cloud sync error:", err);
           state.lastCloudError = err?.message || String(err);
@@ -1699,9 +1701,21 @@
 
       const cfg = getEffectiveFirebaseConfig();
       try {
-        const [usersSnap, itemsSnap] = await Promise.all([
+        const me = state.currentUser?.userId || authEmailToUserId(state.auth.currentUser.email);
+        const anyAdmin = hasAdminPrivileges();
+        const itemsCol = collection(state.db, "saffron_vault", state.ns, "items");
+
+        const itemQueries = anyAdmin
+          ? [itemsCol]
+          : [
+              query(itemsCol, where("ownerId", "==", me)),
+              query(itemsCol, where("deletedAt", "==", null), where("shareMode", "==", "all")),
+              query(itemsCol, where("deletedAt", "==", null), where("shareMode", "==", "specific"), where("sharedWith", "array-contains", me))
+            ];
+
+        const [usersSnap, ...itemSnaps] = await Promise.all([
           getDocs(collection(state.db, "saffron_vault", state.ns, "users")),
-          getDocs(collection(state.db, "saffron_vault", state.ns, "items"))
+          ...itemQueries.map(q => getDocs(q))
         ]);
 
         const loadedUsers = {};
@@ -1710,7 +1724,7 @@
         safeLocalSet(STORAGE_KEYS.USERS, state.users);
 
         const rawItems = {};
-        itemsSnap.forEach(d => { rawItems[d.id] = d.data(); });
+        itemSnaps.forEach(snap => snap.forEach(d => { rawItems[d.id] = d.data(); }));
         state.items = await hydrateItemsMap(rawItems);
         safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
 
@@ -1738,20 +1752,26 @@
           }
         }, err => console.error("Users listener error:", err));
 
-        const unsubItems = onSnapshot(collection(state.db, "saffron_vault", state.ns, "items"), async snap => {
-          const freshRaw = {};
-          snap.forEach(d => { freshRaw[d.id] = d.data(); });
-          state.items = await hydrateItemsMap(freshRaw);
+        const queryBuckets = itemQueries.map(() => ({}));
+        const mergeAndSyncItems = async () => {
+          const mergedRaw = Object.assign({}, ...queryBuckets);
+          state.items = await hydrateItemsMap(mergedRaw);
           safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
-          if (state.currentUser) {
-            refreshAllViews();
-          }
-        }, err => console.error("Items listener error:", err));
+          if (state.currentUser) refreshAllViews();
+        };
 
-        state.unsubs.push(unsubUsers, unsubItems);
+        const itemUnsubs = itemQueries.map((q, idx) =>
+          onSnapshot(q, async snap => {
+            const bucket = {};
+            snap.forEach(d => { bucket[d.id] = d.data(); });
+            queryBuckets[idx] = bucket;
+            await mergeAndSyncItems();
+          }, err => console.error(`Items listener [${idx}] error:`, err))
+        );
+
+        state.unsubs.push(unsubUsers, ...itemUnsubs);
 
         if (hasAdminPrivileges()) {
-          // Fetch & listen to Admin-only EmailJS config exclusively after successful admin login
           const alertCfgRef = doc(state.db, "saffron_vault", state.ns, "settings", "security_alert_config");
           try {
             const initialCfgSnap = await getDoc(alertCfgRef);
