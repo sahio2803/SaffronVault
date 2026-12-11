@@ -725,6 +725,7 @@
       getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updatePassword, signOut
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import {
+      import {
       initializeFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
@@ -1701,216 +1702,208 @@
       }
     }
 
-    async function startFirestoreListeners() {
-      stopFirestoreListeners();
-      if (!state.cloudEnabled || !state.db || !state.auth?.currentUser) return;
+async function startFirestoreListeners() {
+  stopFirestoreListeners();
+  if (!state.cloudEnabled || !state.db || !state.auth?.currentUser) return;
 
-      const cfg = getEffectiveFirebaseConfig();
-      const myUid = state.currentUser?.userId || authEmailToUserId(state.auth.currentUser.email);
-      const isAdminSession = hasAdminPrivileges(state.currentUser);
+  const cfg = getEffectiveFirebaseConfig();
+  const myUid = state.currentUser?.userId || authEmailToUserId(state.auth.currentUser.email);
+  const isAdminSession = hasAdminPrivileges(state.currentUser);
 
-      try {
-        const myUserSnap = await getDoc(doc(state.db, "saffron_vault", state.ns, "users", myUid));
-        if (myUserSnap.exists()) {
-          state.users[myUid] = myUserSnap.data();
-          state.currentUser = state.users[myUid];
-        }
+  try {
+    const myUserSnap = await getDoc(doc(state.db, "saffron_vault", state.ns, "users", myUid));
+    if (myUserSnap.exists()) {
+      state.users[myUid] = myUserSnap.data();
+      state.currentUser = state.users[myUid];
+    }
 
-        if (isAdminSession) {
-          const usersSnap = await getDocs(collection(state.db, "saffron_vault", state.ns, "users"));
-          const loadedUsers = {};
-          usersSnap.forEach(d => { loadedUsers[d.id] = d.data(); });
-          state.users = loadedUsers;
-        }
-        safeLocalSet(STORAGE_KEYS.USERS, state.users);
+    if (isAdminSession) {
+      const usersSnap = await getDocs(collection(state.db, "saffron_vault", state.ns, "users"));
+      const loadedUsers = {};
+      usersSnap.forEach(d => { loadedUsers[d.id] = d.data(); });
+      state.users = loadedUsers;
+    }
+    safeLocalSet(STORAGE_KEYS.USERS, state.users);
 
-        const itemsRef = collection(state.db, "saffron_vault", state.ns, "items");
-        const rawItems = {};
+    const itemsRef = collection(state.db, "saffron_vault", state.ns, "items");
+    const rawItems = {};
 
-        if (isAdminSession) {
-          const itemsSnap = await getDocs(itemsRef);
-          itemsSnap.forEach(d => { rawItems[d.id] = d.data(); });
-        } else {
-          // Run scoped queries independently so a missing composite index on shared queries never blocks own items
-          const ownQ = query(itemsRef, where("ownerId", "==", myUid));
-          const allShareQ = query(itemsRef, where("shareMode", "==", "all"));
-          const specificShareQ = query(itemsRef, where("shareMode", "==", "specific"), where("sharedWith", "array-contains", myUid));
+    if (isAdminSession) {
+      const itemsSnap = await getDocs(itemsRef);
+      itemsSnap.forEach(d => { rawItems[d.id] = d.data(); });
+    } else {
+      const ownQ = query(itemsRef, where("ownerId", "==", myUid));
+      const allShareQ = query(itemsRef, where("shareMode", "==", "all"));
+      const specificShareQ = query(itemsRef, where("shareMode", "==", "specific"), where("sharedWith", "array-contains", myUid));
 
-          const [ownRes, allRes, specRes] = await Promise.allSettled([
-            getDocs(ownQ),
-            getDocs(allShareQ),
-            getDocs(specificShareQ)
-          ]);
+      const [ownRes, allRes, specRes] = await Promise.allSettled([
+        getDocs(ownQ),
+        getDocs(allShareQ),
+        getDocs(specificShareQ)
+      ]);
 
-          if (ownRes.status === "fulfilled") {
-            ownRes.value.forEach(d => { rawItems[d.id] = d.data(); });
-          } else {
-            throw ownRes.reason;
-          }
-          if (allRes.status === "fulfilled") {
-            allRes.value.forEach(d => {
-              const data = d.data();
-              if (!data.deletedAt) rawItems[d.id] = data;
-            });
-          }
-          if (specRes.status === "fulfilled") {
-            specRes.value.forEach(d => {
-              const data = d.data();
-              if (!data.deletedAt) rawItems[d.id] = data;
-            });
-          }
-        }
-
-        state.items = await hydrateItemsMap(rawItems);
-        safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
-
-        if (isAdminSession) {
-          updateSyncIndicators(
-            true,
-            "Cloud Sync (Admin)",
-            `Status: <span class="text-emerald-400">Cloud Sync (Admin — Full Access)</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Permissions: Read/write all users, vault entries, audit logs & settings<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
-          );
-        } else {
-          updateSyncIndicators(
-            true,
-            "Cloud Sync (User)",
-            `Status: <span class="text-emerald-400">Cloud Sync (User — Scoped Access)</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Permissions: Read own & shared data; add/edit own entries only<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
-          );
-        }
-
-        const unsubUsers = isAdminSession
-          ? onSnapshot(collection(state.db, "saffron_vault", state.ns, "users"), snap => {
-              const freshUsers = {};
-              snap.forEach(d => { freshUsers[d.id] = d.data(); });
-              state.users = freshUsers;
-              safeLocalSet(STORAGE_KEYS.USERS, state.users);
-              if (state.currentUser) {
-                if (!state.users[state.currentUser.userId]) {
-                  document.getElementById("logout-btn").click();
-                  showToast("Your account was removed by Admin.", "error");
-                  return;
-                }
-                state.currentUser = state.users[state.currentUser.userId];
-                applyRoleUI();
-                renderVault();
-                renderAdminPanel();
-              }
-            }, err => console.error("Users listener error:", err))
-          : onSnapshot(doc(state.db, "saffron_vault", state.ns, "users", myUid), snap => {
-              if (!snap.exists()) {
-                document.getElementById("logout-btn").click();
-                showToast("Your account was removed by Admin.", "error");
-                return;
-              }
-              state.users[myUid] = snap.data();
-              state.currentUser = state.users[myUid];
-              safeLocalSet(STORAGE_KEYS.USERS, state.users);
-              applyRoleUI();
-              renderVault();
-            }, err => console.error("Self user listener error:", err));
-
-        state.unsubs.push(unsubUsers);
-
-        if (isAdminSession) {
-          const unsubItems = onSnapshot(itemsRef, async snap => {
-            const freshRaw = {};
-            snap.forEach(d => { freshRaw[d.id] = d.data(); });
-            state.items = await hydrateItemsMap(freshRaw);
-            safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
-            if (state.currentUser) refreshAllViews();
-          }, err => console.error("Items listener error:", err));
-          state.unsubs.push(unsubItems);
-        } else {
-          const buckets = { own: {}, all: {}, spec: {} };
-          const syncMergedUserItems = async () => {
-            const mergedRaw = { ...buckets.own, ...buckets.all, ...buckets.spec };
-            state.items = await hydrateItemsMap(mergedRaw);
-            safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
-            if (state.currentUser) refreshAllViews();
-          };
-
-          const ownQ = query(itemsRef, where("ownerId", "==", myUid));
-          const allShareQ = query(itemsRef, where("shareMode", "==", "all"));
-          const specificShareQ = query(itemsRef, where("shareMode", "==", "specific"), where("sharedWith", "array-contains", myUid));
-
-          state.unsubs.push(
-            onSnapshot(ownQ, async snap => {
-              buckets.own = {};
-              snap.forEach(d => { buckets.own[d.id] = d.data(); });
-              await syncMergedUserItems();
-            }, err => console.error("Own items listener error:", err)),
-            onSnapshot(allShareQ, async snap => {
-              buckets.all = {};
-              snap.forEach(d => {
-                const data = d.data();
-                if (!data.deletedAt) buckets.all[d.id] = data;
-              });
-              await syncMergedUserItems();
-            }, err => console.warn("All-shared items listener skipped:", err.code)),
-            onSnapshot(specificShareQ, async snap => {
-              buckets.spec = {};
-              snap.forEach(d => {
-                const data = d.data();
-                if (!data.deletedAt) buckets.spec[d.id] = data;
-              });
-              await syncMergedUserItems();
-            }, err => console.warn("Specific-shared items listener skipped:", err.code))
-          );
-        }
-
-        if (isAdminSession) {
-          const alertCfgRef = doc(state.db, "saffron_vault", state.ns, "settings", "security_alert_config");
-          try {
-            const initialCfgSnap = await getDoc(alertCfgRef);
-            state.alertConfig = initialCfgSnap.exists()
-              ? { ...createEmptyAlertConfig(), ...initialCfgSnap.data() }
-              : createEmptyAlertConfig();
-            populateAlertConfigForm();
-          } catch (err) {
-            console.error("Initial alert config fetch error:", err);
-          }
-
-          const unsubAlertCfg = onSnapshot(alertCfgRef, snap => {
-            state.alertConfig = snap.exists()
-              ? { ...createEmptyAlertConfig(), ...snap.data() }
-              : createEmptyAlertConfig();
-            populateAlertConfigForm();
-          }, err => console.error("Alert config listener error:", err));
-
-          const unsubDeltas = onSnapshot(collection(state.db, "saffron_vault", state.ns, "deltas"), snap => {
-            const logs = [];
-            snap.forEach(d => logs.push(d.data()));
-            logs.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
-            if (logs.length) {
-              state.deltas = logs.slice(0, 300);
-              safeLocalSet(STORAGE_KEYS.DELTAS, state.deltas);
-              renderDeltaLog();
-            }
-          }, err => console.error("Deltas listener error:", err));
-
-          const unsubAlerts = onSnapshot(collection(state.db, "saffron_vault", state.ns, "security_alerts"), snap => {
-            const alerts = [];
-            snap.forEach(d => alerts.push(d.data()));
-            alerts.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
-            state.securityAlerts = alerts.slice(0, 100);
-            safeLocalSet(STORAGE_KEYS.ALERTS_LOG, state.securityAlerts);
-            renderSecurityAlertsLog();
-          }, err => console.error("Alerts listener error:", err));
-
-          state.unsubs.push(unsubAlertCfg, unsubDeltas, unsubAlerts);
-        }
-      } catch (err) {
-        console.error("Post-auth Firestore sync error:", err);
-        const reason = err?.code || err?.message || "Permission denied";
-        updateSyncIndicators(
-          false,
-          "Rules Blocked",
-          `Status: <span class="text-red-400">Firestore Sync Error</span><br/>Reason: ${escapeHTML(reason)}`
-        );
-        showToast(`Firestore error: ${reason}`, "error");
+      if (ownRes.status === "fulfilled") {
+        ownRes.value.forEach(d => { rawItems[d.id] = d.data(); });
+      } else {
+        throw ownRes.reason;
+      }
+      if (allRes.status === "fulfilled") {
+        allRes.value.forEach(d => {
+          const data = d.data();
+          if (!data.deletedAt) rawItems[d.id] = data;
+        });
+      }
+      if (specRes.status === "fulfilled") {
+        specRes.value.forEach(d => {
+          const data = d.data();
+          if (!data.deletedAt) rawItems[d.id] = data;
+        });
       }
     }
 
+    state.items = await hydrateItemsMap(rawItems);
+    safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
+
+    updateSyncIndicators(
+      true,
+      isAdminSession ? "Cloud Sync (Admin)" : "Cloud Sync (User)",
+      isAdminSession
+        ? `Status: <span class="text-emerald-400">Cloud Sync (Admin — Full Access)</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
+        : `Status: <span class="text-emerald-400">Cloud Sync (User — Scoped Access)</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Permissions: Read own & shared data; add/edit own entries only<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
+    );
+
+    const unsubUsers = isAdminSession
+      ? onSnapshot(collection(state.db, "saffron_vault", state.ns, "users"), snap => {
+          const freshUsers = {};
+          snap.forEach(d => { freshUsers[d.id] = d.data(); });
+          state.users = freshUsers;
+          safeLocalSet(STORAGE_KEYS.USERS, state.users);
+          if (state.currentUser) {
+            if (!state.users[state.currentUser.userId]) {
+              document.getElementById("logout-btn").click();
+              showToast("Your account was removed by Admin.", "error");
+              return;
+            }
+            state.currentUser = state.users[state.currentUser.userId];
+            applyRoleUI();
+            renderVault();
+            renderAdminPanel();
+          }
+        }, err => console.error("Users listener error:", err))
+      : onSnapshot(doc(state.db, "saffron_vault", state.ns, "users", myUid), snap => {
+          if (!snap.exists()) {
+            document.getElementById("logout-btn").click();
+            showToast("Your account was removed by Admin.", "error");
+            return;
+          }
+          state.users[myUid] = snap.data();
+          state.currentUser = state.users[myUid];
+          safeLocalSet(STORAGE_KEYS.USERS, state.users);
+          applyRoleUI();
+          renderVault();
+        }, err => console.error("Self user listener error:", err));
+
+    state.unsubs.push(unsubUsers);
+
+    if (isAdminSession) {
+      const unsubItems = onSnapshot(itemsRef, async snap => {
+        const freshRaw = {};
+        snap.forEach(d => { freshRaw[d.id] = d.data(); });
+        state.items = await hydrateItemsMap(freshRaw);
+        safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
+        if (state.currentUser) refreshAllViews();
+      }, err => console.error("Items listener error:", err));
+      state.unsubs.push(unsubItems);
+    } else {
+      const buckets = { own: {}, all: {}, spec: {} };
+      const syncMergedUserItems = async () => {
+        const mergedRaw = { ...buckets.own, ...buckets.all, ...buckets.spec };
+        state.items = await hydrateItemsMap(mergedRaw);
+        safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
+        if (state.currentUser) refreshAllViews();
+      };
+
+      const ownQ = query(itemsRef, where("ownerId", "==", myUid));
+      const allShareQ = query(itemsRef, where("shareMode", "==", "all"));
+      const specificShareQ = query(itemsRef, where("shareMode", "==", "specific"), where("sharedWith", "array-contains", myUid));
+
+      state.unsubs.push(
+        onSnapshot(ownQ, async snap => {
+          buckets.own = {};
+          snap.forEach(d => { buckets.own[d.id] = d.data(); });
+          await syncMergedUserItems();
+        }, err => console.error("Own items listener error:", err)),
+        onSnapshot(allShareQ, async snap => {
+          buckets.all = {};
+          snap.forEach(d => {
+            const data = d.data();
+            if (!data.deletedAt) buckets.all[d.id] = data;
+          });
+          await syncMergedUserItems();
+        }, err => console.warn("All-shared items listener skipped:", err.code)),
+        onSnapshot(specificShareQ, async snap => {
+          buckets.spec = {};
+          snap.forEach(d => {
+            const data = d.data();
+            if (!data.deletedAt) buckets.spec[d.id] = data;
+          });
+          await syncMergedUserItems();
+        }, err => console.warn("Specific-shared items listener skipped:", err.code))
+      );
+    }
+
+    if (isAdminSession) {
+      const alertCfgRef = doc(state.db, "saffron_vault", state.ns, "settings", "security_alert_config");
+      try {
+        const initialCfgSnap = await getDoc(alertCfgRef);
+        state.alertConfig = initialCfgSnap.exists()
+          ? { ...createEmptyAlertConfig(), ...initialCfgSnap.data() }
+          : createEmptyAlertConfig();
+        populateAlertConfigForm();
+      } catch (err) {
+        console.error("Initial alert config fetch error:", err);
+      }
+
+      const unsubAlertCfg = onSnapshot(alertCfgRef, snap => {
+        state.alertConfig = snap.exists()
+          ? { ...createEmptyAlertConfig(), ...snap.data() }
+          : createEmptyAlertConfig();
+        populateAlertConfigForm();
+      }, err => console.error("Alert config listener error:", err));
+
+      const unsubDeltas = onSnapshot(collection(state.db, "saffron_vault", state.ns, "deltas"), snap => {
+        const logs = [];
+        snap.forEach(d => logs.push(d.data()));
+        logs.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
+        if (logs.length) {
+          state.deltas = logs.slice(0, 300);
+          safeLocalSet(STORAGE_KEYS.DELTAS, state.deltas);
+          renderDeltaLog();
+        }
+      }, err => console.error("Deltas listener error:", err));
+
+      const unsubAlerts = onSnapshot(collection(state.db, "saffron_vault", state.ns, "security_alerts"), snap => {
+        const alerts = [];
+        snap.forEach(d => alerts.push(d.data()));
+        alerts.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
+        state.securityAlerts = alerts.slice(0, 100);
+        safeLocalSet(STORAGE_KEYS.ALERTS_LOG, state.securityAlerts);
+        renderSecurityAlertsLog();
+      }, err => console.error("Alerts listener error:", err));
+
+      state.unsubs.push(unsubAlertCfg, unsubDeltas, unsubAlerts);
+    }
+  } catch (err) {
+    console.error("Post-auth Firestore sync error:", err);
+    const reason = err?.code || err?.message || "Permission denied";
+    updateSyncIndicators(
+      false,
+      "Rules Blocked",
+      `Status: <span class="text-red-400">Firestore Sync Error</span><br/>Reason: ${escapeHTML(reason)}`
+    );
+    showToast(`Firestore error: ${reason}`, "error");
+  }
+}
     function refreshAllViews() {
       renderVault();
       renderTrash();
