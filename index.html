@@ -279,7 +279,7 @@
         </nav>
 
         <div class="flex items-center gap-2 shrink-0">
-          <button id="open-cloud-btn-app" type="button" class="px-2.5 py-1.5 rounded-lg bg-obsidian-900 border border-zinc-800 hover:border-saffron-500/50 text-xs flex items-center gap-1.5 transition" title="Cloud Sync Status">
+          <button id="open-cloud-btn-app" type="button" class="px-2.5 py-1.5 rounded-lg bg-obsidian-900 border border-zinc-800 hover:border-saffron-500/50 text-xs flex items-center gap-1.5 transition" title="Cloud Sync & Access Scope">
             <span id="app-sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
             <span id="app-sync-label" class="text-zinc-300 font-medium">Connecting...</span>
           </button>
@@ -699,8 +699,13 @@
               <option value="specific">Specific Users</option>
             </select>
           </div>
-          <div id="specific-users-picker" class="hidden pt-1 border-t border-zinc-800/80 space-y-1.5">
-            <p class="text-[11px] text-zinc-400">Select users who can view this entry:</p>
+          <div id="specific-users-picker" class="hidden pt-1 border-t border-zinc-800/80 space-y-2">
+            <p class="text-[11px] text-zinc-400">Select or type User IDs who can view this entry:</p>
+            <div class="flex gap-1.5">
+              <input id="manual-share-userid-input" type="text" placeholder="Type User ID (e.g. muskan)"
+                class="flex-1 bg-obsidian-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-saffron-500" />
+              <button type="button" id="add-manual-share-user-btn" class="shrink-0 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-saffron-500 hover:text-black text-xs text-saffron-400 font-semibold transition">Add</button>
+            </div>
             <div id="specific-users-list" class="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
           </div>
         </div>
@@ -720,7 +725,7 @@
       getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updatePassword, signOut
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import {
-      initializeFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot
+      initializeFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where
     } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     const THIRTY_DAYS_MS = (window.TRASH_RETENTION_DAYS || 30) * 24 * 60 * 60 * 1000;
@@ -771,7 +776,6 @@
       } catch {}
     }
 
-    // Remove any legacy cached alert config key from previous versions
     safeLocalRemove("sv_alert_email_cfg_v1");
 
     // --- STORAGE KEYS & STATE ---
@@ -855,7 +859,6 @@
       return String(str || "unknown").toLowerCase().replace(/[^a-z0-9_-]/g, "_");
     }
 
-    // Reads EmailJS config strictly from in-memory admin session state (never HTML or localStorage)
     function getEffectiveAlertConfig() {
       if (!hasAdminPrivileges()) return createEmptyAlertConfig();
       return state.alertConfig || createEmptyAlertConfig();
@@ -967,7 +970,6 @@
       }
     }
 
-    // Centralized Login Button & Lockout State Sync
     function syncLoginButtonState() {
       const submitBtn = document.getElementById("login-submit-btn");
       const totpBtn = document.getElementById("totp-submit-btn");
@@ -1193,6 +1195,12 @@
     }
 
     async function encodeVaultRecordForStorage(record) {
+      if (record.shareMode && record.shareMode !== "private") {
+        return {
+          ...record,
+          encryptedSecrets: null
+        };
+      }
       const secret = state.vaultEncryptionSecret;
       if (!secret) return record;
       const sensitiveBundle = {
@@ -1240,7 +1248,7 @@
       } catch {
         return {
           ...rawItem,
-          notesList: [{ label: "Key Mismatch", text: "Unable to decrypt with current session key." }]
+          notesList: [{ label: "Encrypted", text: "Protected by owner's private vault key." }]
         };
       }
     }
@@ -1511,7 +1519,7 @@
       };
       state.users[uid] = freshProfile;
       safeLocalSet(STORAGE_KEYS.USERS, state.users);
-      if (state.cloudEnabled && state.db) {
+      if (state.cloudEnabled && state.db && uid === "admin") {
         await setDoc(profileRef, freshProfile).catch(() => {});
       }
       return freshProfile;
@@ -1698,60 +1706,159 @@
       if (!state.cloudEnabled || !state.db || !state.auth?.currentUser) return;
 
       const cfg = getEffectiveFirebaseConfig();
-      try {
-        const [usersSnap, itemsSnap] = await Promise.all([
-          getDocs(collection(state.db, "saffron_vault", state.ns, "users")),
-          getDocs(collection(state.db, "saffron_vault", state.ns, "items"))
-        ]);
+      const myUid = state.currentUser?.userId || authEmailToUserId(state.auth.currentUser.email);
+      const isAdminSession = hasAdminPrivileges(state.currentUser);
 
-        const loadedUsers = {};
-        usersSnap.forEach(d => { loadedUsers[d.id] = d.data(); });
-        state.users = loadedUsers;
+      try {
+        const myUserSnap = await getDoc(doc(state.db, "saffron_vault", state.ns, "users", myUid));
+        if (myUserSnap.exists()) {
+          state.users[myUid] = myUserSnap.data();
+          state.currentUser = state.users[myUid];
+        }
+
+        if (isAdminSession) {
+          const usersSnap = await getDocs(collection(state.db, "saffron_vault", state.ns, "users"));
+          const loadedUsers = {};
+          usersSnap.forEach(d => { loadedUsers[d.id] = d.data(); });
+          state.users = loadedUsers;
+        }
         safeLocalSet(STORAGE_KEYS.USERS, state.users);
 
+        const itemsRef = collection(state.db, "saffron_vault", state.ns, "items");
         const rawItems = {};
-        itemsSnap.forEach(d => { rawItems[d.id] = d.data(); });
+
+        if (isAdminSession) {
+          const itemsSnap = await getDocs(itemsRef);
+          itemsSnap.forEach(d => { rawItems[d.id] = d.data(); });
+        } else {
+          // Run scoped queries independently so a missing composite index on shared queries never blocks own items
+          const ownQ = query(itemsRef, where("ownerId", "==", myUid));
+          const allShareQ = query(itemsRef, where("shareMode", "==", "all"));
+          const specificShareQ = query(itemsRef, where("shareMode", "==", "specific"), where("sharedWith", "array-contains", myUid));
+
+          const [ownRes, allRes, specRes] = await Promise.allSettled([
+            getDocs(ownQ),
+            getDocs(allShareQ),
+            getDocs(specificShareQ)
+          ]);
+
+          if (ownRes.status === "fulfilled") {
+            ownRes.value.forEach(d => { rawItems[d.id] = d.data(); });
+          } else {
+            throw ownRes.reason;
+          }
+          if (allRes.status === "fulfilled") {
+            allRes.value.forEach(d => {
+              const data = d.data();
+              if (!data.deletedAt) rawItems[d.id] = data;
+            });
+          }
+          if (specRes.status === "fulfilled") {
+            specRes.value.forEach(d => {
+              const data = d.data();
+              if (!data.deletedAt) rawItems[d.id] = data;
+            });
+          }
+        }
+
         state.items = await hydrateItemsMap(rawItems);
         safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
 
-        updateSyncIndicators(
-          true,
-          "Cloud Synced",
-          `Status: <span class="text-emerald-400">Authenticated & AES-GCM Synced</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
-        );
+        if (isAdminSession) {
+          updateSyncIndicators(
+            true,
+            "Cloud Sync (Admin)",
+            `Status: <span class="text-emerald-400">Cloud Sync (Admin — Full Access)</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Permissions: Read/write all users, vault entries, audit logs & settings<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
+          );
+        } else {
+          updateSyncIndicators(
+            true,
+            "Cloud Sync (User)",
+            `Status: <span class="text-emerald-400">Cloud Sync (User — Scoped Access)</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Permissions: Read own & shared data; add/edit own entries only<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
+          );
+        }
 
-        const unsubUsers = onSnapshot(collection(state.db, "saffron_vault", state.ns, "users"), snap => {
-          const freshUsers = {};
-          snap.forEach(d => { freshUsers[d.id] = d.data(); });
-          state.users = freshUsers;
-          safeLocalSet(STORAGE_KEYS.USERS, state.users);
-          if (state.currentUser) {
-            if (!state.users[state.currentUser.userId]) {
-              document.getElementById("logout-btn").click();
-              showToast("Your account was removed by Admin.", "error");
-              return;
-            }
-            state.currentUser = state.users[state.currentUser.userId];
-            applyRoleUI();
-            renderVault();
-            if (hasAdminPrivileges()) renderAdminPanel();
-          }
-        }, err => console.error("Users listener error:", err));
+        const unsubUsers = isAdminSession
+          ? onSnapshot(collection(state.db, "saffron_vault", state.ns, "users"), snap => {
+              const freshUsers = {};
+              snap.forEach(d => { freshUsers[d.id] = d.data(); });
+              state.users = freshUsers;
+              safeLocalSet(STORAGE_KEYS.USERS, state.users);
+              if (state.currentUser) {
+                if (!state.users[state.currentUser.userId]) {
+                  document.getElementById("logout-btn").click();
+                  showToast("Your account was removed by Admin.", "error");
+                  return;
+                }
+                state.currentUser = state.users[state.currentUser.userId];
+                applyRoleUI();
+                renderVault();
+                renderAdminPanel();
+              }
+            }, err => console.error("Users listener error:", err))
+          : onSnapshot(doc(state.db, "saffron_vault", state.ns, "users", myUid), snap => {
+              if (!snap.exists()) {
+                document.getElementById("logout-btn").click();
+                showToast("Your account was removed by Admin.", "error");
+                return;
+              }
+              state.users[myUid] = snap.data();
+              state.currentUser = state.users[myUid];
+              safeLocalSet(STORAGE_KEYS.USERS, state.users);
+              applyRoleUI();
+              renderVault();
+            }, err => console.error("Self user listener error:", err));
 
-        const unsubItems = onSnapshot(collection(state.db, "saffron_vault", state.ns, "items"), async snap => {
-          const freshRaw = {};
-          snap.forEach(d => { freshRaw[d.id] = d.data(); });
-          state.items = await hydrateItemsMap(freshRaw);
-          safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
-          if (state.currentUser) {
-            refreshAllViews();
-          }
-        }, err => console.error("Items listener error:", err));
+        state.unsubs.push(unsubUsers);
 
-        state.unsubs.push(unsubUsers, unsubItems);
+        if (isAdminSession) {
+          const unsubItems = onSnapshot(itemsRef, async snap => {
+            const freshRaw = {};
+            snap.forEach(d => { freshRaw[d.id] = d.data(); });
+            state.items = await hydrateItemsMap(freshRaw);
+            safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
+            if (state.currentUser) refreshAllViews();
+          }, err => console.error("Items listener error:", err));
+          state.unsubs.push(unsubItems);
+        } else {
+          const buckets = { own: {}, all: {}, spec: {} };
+          const syncMergedUserItems = async () => {
+            const mergedRaw = { ...buckets.own, ...buckets.all, ...buckets.spec };
+            state.items = await hydrateItemsMap(mergedRaw);
+            safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
+            if (state.currentUser) refreshAllViews();
+          };
 
-        if (hasAdminPrivileges()) {
-          // Fetch & listen to Admin-only EmailJS config exclusively after successful admin login
+          const ownQ = query(itemsRef, where("ownerId", "==", myUid));
+          const allShareQ = query(itemsRef, where("shareMode", "==", "all"));
+          const specificShareQ = query(itemsRef, where("shareMode", "==", "specific"), where("sharedWith", "array-contains", myUid));
+
+          state.unsubs.push(
+            onSnapshot(ownQ, async snap => {
+              buckets.own = {};
+              snap.forEach(d => { buckets.own[d.id] = d.data(); });
+              await syncMergedUserItems();
+            }, err => console.error("Own items listener error:", err)),
+            onSnapshot(allShareQ, async snap => {
+              buckets.all = {};
+              snap.forEach(d => {
+                const data = d.data();
+                if (!data.deletedAt) buckets.all[d.id] = data;
+              });
+              await syncMergedUserItems();
+            }, err => console.warn("All-shared items listener skipped:", err.code)),
+            onSnapshot(specificShareQ, async snap => {
+              buckets.spec = {};
+              snap.forEach(d => {
+                const data = d.data();
+                if (!data.deletedAt) buckets.spec[d.id] = data;
+              });
+              await syncMergedUserItems();
+            }, err => console.warn("Specific-shared items listener skipped:", err.code))
+          );
+        }
+
+        if (isAdminSession) {
           const alertCfgRef = doc(state.db, "saffron_vault", state.ns, "settings", "security_alert_config");
           try {
             const initialCfgSnap = await getDoc(alertCfgRef);
@@ -1968,7 +2075,10 @@
       state.vaultEncryptionSecret = null;
       state.alertConfig = createEmptyAlertConfig();
       state.arrangeMode = false;
+      state.users = {};
       state.items = {};
+      safeLocalRemove(STORAGE_KEYS.USERS);
+      safeLocalRemove(STORAGE_KEYS.ITEMS);
       ["cfg-alert-email", "cfg-emailjs-service", "cfg-emailjs-template", "cfg-emailjs-pubkey"].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = "";
@@ -2690,21 +2800,51 @@
 
     function populateShareUsersCheckboxes(ownerId, selectedUserIds = []) {
       const container = document.getElementById("specific-users-list");
-      const otherUsers = Object.values(state.users).filter(u => u.userId !== ownerId);
-      if (!otherUsers.length) {
-        container.innerHTML = `<p class="text-[11px] text-zinc-500 col-span-full">No other users registered yet.</p>`;
+      const candidateIds = new Set(
+        Object.values(state.users)
+          .map(u => u.userId)
+          .filter(uid => uid && uid !== ownerId)
+      );
+      selectedUserIds.forEach(uid => {
+        if (uid && uid !== ownerId) candidateIds.add(uid);
+      });
+
+      const list = Array.from(candidateIds);
+      if (!list.length) {
+        container.innerHTML = `<p class="text-[11px] text-zinc-500 col-span-full">Type a User ID above and click Add.</p>`;
         return;
       }
-      container.innerHTML = otherUsers.map(u => {
-        const checked = selectedUserIds.includes(u.userId) ? "checked" : "";
+      container.innerHTML = list.map(uid => {
+        const checked = selectedUserIds.includes(uid) ? "checked" : "";
         return `
           <label class="flex items-center gap-2 bg-obsidian-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-200 cursor-pointer hover:border-saffron-500/50 min-w-0">
-            <input type="checkbox" value="${escapeHTML(u.userId)}" ${checked} class="share-user-checkbox accent-saffron-500 rounded shrink-0" />
-            <span class="font-mono truncate">@${escapeHTML(u.userId)}</span>
+            <input type="checkbox" value="${escapeHTML(uid)}" ${checked} class="share-user-checkbox accent-saffron-500 rounded shrink-0" />
+            <span class="font-mono truncate">@${escapeHTML(uid)}</span>
           </label>
         `;
       }).join("");
     }
+
+    document.getElementById("add-manual-share-user-btn").addEventListener("click", () => {
+      const input = document.getElementById("manual-share-userid-input");
+      const typedUid = authEmailToUserId(input.value.trim().replace(/^@/, ""));
+      const ownerId = document.getElementById("entry-owner").value || state.currentUser.userId;
+      if (!typedUid) return;
+      if (!/^[a-z0-9._-]+$/.test(typedUid)) {
+        showToast("Enter a valid lowercase User ID.", "error");
+        return;
+      }
+      if (typedUid === ownerId) {
+        showToast("You are already the owner of this entry.", "info");
+        return;
+      }
+      const currentlySelected = Array.from(document.querySelectorAll(".share-user-checkbox:checked")).map(cb => cb.value);
+      if (!currentlySelected.includes(typedUid)) {
+        currentlySelected.push(typedUid);
+      }
+      populateShareUsersCheckboxes(ownerId, currentlySelected);
+      input.value = "";
+    });
 
     function openEntryModal(item = null) {
       const ownerId = item ? item.ownerId : state.currentUser.userId;
@@ -2729,6 +2869,7 @@
       const mode = item && item.shareMode ? item.shareMode : "private";
       shareModeEl.value = mode;
       shareModeEl.dispatchEvent(new Event("change"));
+      document.getElementById("manual-share-userid-input").value = "";
       populateShareUsersCheckboxes(ownerId, item && Array.isArray(item.sharedWith) ? item.sharedWith : []);
 
       entryModal.classList.remove("hidden");
@@ -2795,13 +2936,13 @@
         }
       }
 
-      const encryptedRecord = await encodeVaultRecordForStorage(plainRecord);
+      const storageRecord = await encodeVaultRecordForStorage(plainRecord);
       const shareSummary = shareMode === "all" ? "shared: all" : (shareMode === "specific" ? `shared: ${sharedWith.length} user(s)` : "private");
-      await recordDelta(isEdit ? "UPDATE" : "ADD", "items", id, encryptedRecord, `${plainRecord.title} [${shareSummary}]`);
+      await recordDelta(isEdit ? "UPDATE" : "ADD", "items", id, storageRecord, `${plainRecord.title} [${shareSummary}]`);
 
       entryModal.classList.add("hidden");
       refreshAllViews();
-      showToast(isEdit ? "Entry encrypted & updated" : "Entry encrypted & saved", "success");
+      showToast(isEdit ? "Entry updated" : "Entry saved", "success");
     });
 
     // --- SECURITY TAB ---
