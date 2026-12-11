@@ -2887,16 +2887,29 @@
       }
     });
 
-    // --- ADMIN PANEL ---
+    // --- ADMIN PANEL: PROVISION OR LINK USER ---
     async function provisionAuthAccount(uid, password) {
       const cfg = getEffectiveFirebaseConfig();
-      const secondaryApp = initializeApp(cfg, `saffron-prov-${Date.now()}`);
+      if (!cfg?.apiKey || !cfg?.projectId) {
+        throw new Error("Missing Firebase config");
+      }
+
+      const appName = `saffron-prov-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const secondaryApp = initializeApp(cfg, appName);
       try {
         const secondaryAuth = getAuth(secondaryApp);
         await createUserWithEmailAndPassword(secondaryAuth, userIdToAuthEmail(uid), password);
         await signOut(secondaryAuth);
+        return { linkedExisting: false };
+      } catch (err) {
+        if (err?.code === "auth/email-already-in-use") {
+          return { linkedExisting: true };
+        }
+        throw err;
       } finally {
-        await deleteApp(secondaryApp);
+        try {
+          await deleteApp(secondaryApp);
+        } catch {}
       }
     }
 
@@ -2921,6 +2934,10 @@
       }
       const uid = document.getElementById("new-user-id").value.trim().toLowerCase();
       if (!uid) return;
+      if (!/^[a-z0-9._-]+$/.test(uid)) {
+        showToast("Use lowercase letters, numbers, dots, underscores, or hyphens only.", "error");
+        return;
+      }
       if (state.users[uid]) {
         showToast("User ID already exists", "error");
         return;
@@ -2940,12 +2957,15 @@
       const verified = await requireAdminActionAuth(`Create user account "@${uid}"`);
       if (!verified) return;
 
+      let linkedExisting = false;
       try {
-        await provisionAuthAccount(uid, password);
+        const res = await provisionAuthAccount(uid, password);
+        linkedExisting = Boolean(res?.linkedExisting);
       } catch (err) {
-        const msg = err?.code === "auth/operation-not-allowed"
-          ? "Create the user in Firebase Console -> Authentication -> Users first."
-          : (err?.message || err?.code);
+        const code = err?.code || "";
+        const msg = code === "auth/operation-not-allowed"
+          ? "Enable Create (sign-up) in Firebase Console -> Authentication -> Settings -> User actions, or add the user manually there first."
+          : (err?.message || code || "Unknown Auth error");
         showToast(`Auth creation failed: ${msg}`, "error");
         return;
       }
@@ -2961,10 +2981,23 @@
       };
       state.users[uid] = newUser;
       safeLocalSet(STORAGE_KEYS.USERS, state.users);
-      await recordDelta("ADD", "users", uid, newUser, `Created ${selectedRole === "subadmin" ? "admin" : "user"} @${uid}`);
+      await recordDelta(
+        "ADD",
+        "users",
+        uid,
+        newUser,
+        linkedExisting
+          ? `Linked existing auth user @${uid} (${selectedRole})`
+          : `Created ${selectedRole === "subadmin" ? "admin" : "user"} @${uid}`
+      );
       e.target.reset();
       renderAdminPanel();
-      showToast(`Created ${selectedRole === "subadmin" ? "Admin" : "user"} "${uid}"`, "success");
+      showToast(
+        linkedExisting
+          ? `Linked existing Auth account for "${uid}"`
+          : `Created ${selectedRole === "subadmin" ? "Admin" : "user"} "${uid}"`,
+        "success"
+      );
     });
 
     // Admin-Only Firestore Regulator Config & Lockout Controls
