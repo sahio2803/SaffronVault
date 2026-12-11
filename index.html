@@ -1618,7 +1618,9 @@
           if (op === "ADD") await setDoc(targetRef, payload);
           else if (op === "UPDATE" || op === "SOFT_DELETE" || op === "RESTORE") await updateDoc(targetRef, payload);
           else if (op === "PERMANENT_DELETE" || op === "DELETE") await deleteDoc(targetRef);
-          await setDoc(doc(state.db, "saffron_vault", state.ns, "deltas", deltaEntry.id), deltaEntry);
+          if (hasAdminPrivileges()) {
+            await setDoc(doc(state.db, "saffron_vault", state.ns, "deltas", deltaEntry.id), deltaEntry);
+          }
         } catch (err) {
           console.error("Cloud sync error:", err);
           state.lastCloudError = err?.message || String(err);
@@ -1783,7 +1785,6 @@
         state.unsubs.push(unsubUsers, ...itemUnsubs);
 
         if (hasAdminPrivileges()) {
-          // Fetch & listen to Admin-only EmailJS config exclusively after successful admin login
           const alertCfgRef = doc(state.db, "saffron_vault", state.ns, "settings", "security_alert_config");
           try {
             const initialCfgSnap = await getDoc(alertCfgRef);
