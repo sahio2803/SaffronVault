@@ -71,10 +71,7 @@
       -webkit-backdrop-filter: blur(0.4px) saturate(1.45) contrast(1.06);
       backdrop-filter: blur(0.4px) saturate(1.45) contrast(1.06);
     }
-    @supports (backdrop-filter: url(#liquid-glass-nav)) {
-      .liquid-glass[data-lg-filter="nav"] {
-        backdrop-filter: url(#liquid-glass-nav) saturate(1.3) contrast(1.04);
-      }
+    @supports (backdrop-filter: url(#liquid-glass-dock)) {
       .liquid-glass[data-lg-filter="dock"] {
         backdrop-filter: url(#liquid-glass-dock) saturate(1.3) contrast(1.04);
       }
@@ -117,18 +114,6 @@
 
   <svg width="0" height="0" aria-hidden="true" class="fixed pointer-events-none">
     <defs>
-      <filter id="liquid-glass-nav" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-        <feGaussianBlur in="SourceGraphic" stdDeviation="0.2" result="microFrost" />
-        <feImage id="lg-map-nav" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="normalMap" />
-        <feDisplacementMap in="microFrost" in2="normalMap" scale="99" xChannelSelector="R" yChannelSelector="G" result="dispR" />
-        <feDisplacementMap in="microFrost" in2="normalMap" scale="85" xChannelSelector="R" yChannelSelector="G" result="dispG" />
-        <feDisplacementMap in="microFrost" in2="normalMap" scale="71" xChannelSelector="R" yChannelSelector="G" result="dispB" />
-        <feColorMatrix in="dispR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="rCh" />
-        <feColorMatrix in="dispG" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="gCh" />
-        <feColorMatrix in="dispB" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="bCh" />
-        <feBlend in="rCh" in2="gCh" mode="screen" result="rgCh" />
-        <feBlend in="rgCh" in2="bCh" mode="screen" result="prism" />
-      </filter>
       <filter id="liquid-glass-dock" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
         <feGaussianBlur in="SourceGraphic" stdDeviation="0.2" result="microFrost" />
         <feImage id="lg-map-dock" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="normalMap" />
@@ -359,15 +344,15 @@
           <span id="role-badge" class="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-full bg-saffron-500/15 text-saffron-400 border border-saffron-500/30">USER</span>
         </div>
 
-        <nav id="liquid-nav-pill" data-lg-filter="nav" aria-label="Primary Navigation"
-          class="liquid-glass pointer-events-auto order-3 lg:order-2 w-full lg:w-auto flex items-center gap-1 p-1.5 rounded-full overflow-x-auto no-scrollbar">
-          <button data-tab="vault" type="button" class="nav-tab whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold bg-saffron-500 text-black transition">My Vault</button>
-          <button data-tab="trash" type="button" class="nav-tab whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-medium text-zinc-200 hover:text-white transition flex items-center gap-1.5">
+        <nav id="liquid-nav-pill" aria-label="Primary Navigation"
+          class="pointer-events-auto order-3 lg:order-2 w-full lg:w-auto flex items-center justify-start sm:justify-center gap-1 p-1 rounded-full bg-obsidian-900 border border-zinc-800 shadow-lg overflow-x-auto no-scrollbar">
+          <button data-tab="vault" type="button" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold bg-saffron-500 text-black transition">My Vault</button>
+          <button data-tab="trash" type="button" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium text-zinc-400 hover:text-white transition flex items-center gap-1.5">
             <span>Trash (30d)</span>
-            <span id="trash-count-pill" class="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-black/50 text-zinc-200 border border-white/10">0</span>
+            <span id="trash-count-pill" class="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-zinc-800 text-zinc-300">0</span>
           </button>
-          <button data-tab="security" type="button" class="nav-tab whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-medium text-zinc-200 hover:text-white transition">2FA & Lock</button>
-          <button id="admin-tab-btn" data-tab="admin" type="button" class="hidden nav-tab whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-medium text-zinc-200 hover:text-white transition">Admin Control</button>
+          <button data-tab="security" type="button" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium text-zinc-400 hover:text-white transition">2FA & Lock</button>
+          <button id="admin-tab-btn" data-tab="admin" type="button" class="hidden nav-tab whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium text-zinc-400 hover:text-white transition">Admin Control</button>
         </nav>
 
         <div class="pointer-events-auto order-2 lg:order-3 flex items-center gap-1.5 shrink-0">
@@ -1714,7 +1699,6 @@
       setActiveFilter("all"); updateArrangeButtonUI();
       document.getElementById("auth-view").classList.add("hidden"); document.getElementById("app-view").classList.remove("hidden");
       applyRoleUI(); syncIdleSettingsUI(); startIdleWatcher();
-      bindLiquidGlassSurface("liquid-nav-pill", "lg-map-nav");
       bindLiquidGlassSurface("liquid-action-dock", "lg-map-dock");
       await startFirestoreListeners(); switchTab("vault"); refreshAllViews(); renderSecurityTab();
       showToast(`Welcome back, ${user.userId}`, "success");
@@ -1741,8 +1725,8 @@
       document.querySelectorAll(".nav-tab").forEach(btn => {
         const active = btn.dataset.tab === tabName;
         btn.className = active
-          ? "nav-tab whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold bg-saffron-500 text-black transition flex items-center gap-1.5"
-          : "nav-tab whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-medium text-zinc-200 hover:text-white transition flex items-center gap-1.5";
+          ? "nav-tab whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold bg-saffron-500 text-black transition flex items-center gap-1.5"
+          : "nav-tab whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium text-zinc-400 hover:text-white transition flex items-center gap-1.5";
       });
     }
     document.querySelectorAll(".nav-tab").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
