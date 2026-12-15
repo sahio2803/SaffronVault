@@ -1076,19 +1076,34 @@
       const plainBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64ToBytes(encObj.iv) }, key, base64ToBytes(encObj.ct));
       return JSON.parse(textDecoder.decode(plainBuf));
     }
+
     function getSharedVaultSecret() {
       return `shared:${state.ns}`;
     }
-    async function encodeVaultRecordForStorage(record, secretOverride = null) {
-      const { _lockedByOtherKey: _omit, ...cleanRecord } = record;
-      const isShared = cleanRecord.shareMode === "all" || cleanRecord.shareMode === "specific";
-      const secret = secretOverride || (isShared ? getSharedVaultSecret() : state.vaultEncryptionSecret);
-      if (!secret) return cleanRecord;
-      const cipherBundle = await encryptPayload({
-        password: cleanRecord.password || "", address: cleanRecord.address || "", coords: cleanRecord.coords || "",
-        imageUrl: cleanRecord.imageUrl || "", notesList: cleanRecord.notesList || [], notes: cleanRecord.notes || ""
-      }, secret);
-      return { ...cleanRecord, password: "", address: "", coords: "", imageUrl: "", notesList: [], notes: "", encryptedSecrets: cipherBundle };
+
+    async function encodeVaultRecordForStorage(record) {
+      const isShared = record.shareMode === "all" || record.shareMode === "specific";
+      const secret = isShared ? getSharedVaultSecret() : state.vaultEncryptionSecret;
+      if (!secret) return record;
+      const sensitiveBundle = {
+        password: record.password || "",
+        address: record.address || "",
+        coords: record.coords || "",
+        imageUrl: record.imageUrl || "",
+        notesList: record.notesList || [],
+        notes: record.notes || ""
+      };
+      const cipherBundle = await encryptPayload(sensitiveBundle, secret);
+      return {
+        ...record,
+        password: "",
+        address: "",
+        coords: "",
+        imageUrl: "",
+        notesList: [],
+        notes: "",
+        encryptedSecrets: cipherBundle
+      };
     }
     async function decodeVaultRecordFromStorage(rawItem) {
       if (!rawItem || !rawItem.encryptedSecrets) return rawItem;
@@ -1096,26 +1111,34 @@
       const candidateSecrets = isShared
         ? [getSharedVaultSecret(), state.vaultEncryptionSecret].filter(Boolean)
         : [state.vaultEncryptionSecret, getSharedVaultSecret()].filter(Boolean);
+
       if (!candidateSecrets.length) {
-        return { ...rawItem, _lockedByOtherKey: true, notesList: [{ label: "Locked", text: "Encrypted entry — sign in with vault password to decrypt." }] };
+        return {
+          ...rawItem,
+          notesList: [{ label: "Locked", text: "Encrypted entry — sign in with vault password to decrypt." }]
+        };
       }
+
       for (const secret of candidateSecrets) {
         try {
           const decrypted = await decryptPayload(rawItem.encryptedSecrets, secret);
           if (decrypted) {
             return {
               ...rawItem,
-              _lockedByOtherKey: false,
-              password: decrypted.password || "", address: decrypted.address || "", coords: decrypted.coords || "",
-              imageUrl: decrypted.imageUrl || "", notesList: Array.isArray(decrypted.notesList) ? decrypted.notesList : [], notes: decrypted.notes || ""
+              password: decrypted.password || "",
+              address: decrypted.address || "",
+              coords: decrypted.coords || "",
+              imageUrl: decrypted.imageUrl || "",
+              notesList: Array.isArray(decrypted.notesList) ? decrypted.notesList : [],
+              notes: decrypted.notes || ""
             };
           }
         } catch {}
       }
+
       return {
         ...rawItem,
-        _lockedByOtherKey: true,
-        notesList: [{ label: isShared ? "Key Sync" : "E2EE", text: isShared ? "Owner needs to re-save this shared entry to sync the shared key." : "Protected by owner's private vault key." }]
+        notesList: [{ label: "Locked", text: "Re-save entry with sharing enabled to sync shared key." }]
       };
     }
     async function hydrateItemsMap(rawMap) {
@@ -1320,6 +1343,9 @@
           if (op === "ADD") await setDoc(targetRef, payload);
           else if (op === "UPDATE" || op === "SOFT_DELETE" || op === "RESTORE") await updateDoc(targetRef, payload);
           else if (op === "PERMANENT_DELETE" || op === "DELETE") await deleteDoc(targetRef);
+          if (hasAdminPrivileges()) {
+            await setDoc(doc(state.db, "saffron_vault", state.ns, "deltas", deltaEntry.id), deltaEntry);
+          }
         } catch (err) {
           state.lastCloudError = err?.message || String(err);
           showToast("Saved locally; check Firestore Rules if cloud sync failed.", "error");
@@ -1375,45 +1401,31 @@
       let partialShareDeferred = false;
 
       try {
-        const myUserSnap = await getDoc(doc(state.db, "saffron_vault", state.ns, "users", myUid));
-        if (myUserSnap.exists()) {
-          state.users[myUid] = myUserSnap.data();
-          state.currentUser = state.users[myUid];
-          isAdminSession = hasAdminPrivileges(state.currentUser);
-          applyRoleUI();
-        }
+        const me = state.currentUser?.userId || authEmailToUserId(state.auth.currentUser.email);
+        const anyAdmin = hasAdminPrivileges();
+        const itemsCol = collection(state.db, "saffron_vault", state.ns, "items");
 
-        if (isAdminSession) {
-          const usersSnap = await getDocs(collection(state.db, "saffron_vault", state.ns, "users"));
-          const loadedUsers = {}; usersSnap.forEach(d => { loadedUsers[d.id] = d.data(); });
-          state.users = loadedUsers;
-        } else {
-          try {
-            const dirSnap = await getDocs(collection(state.db, "saffron_vault", state.ns, "users"));
-            dirSnap.forEach(d => { if (!state.users[d.id]) state.users[d.id] = { userId: d.id }; });
-          } catch {}
-        }
+        const itemQueries = anyAdmin
+          ? [itemsCol]
+          : [
+              query(itemsCol, where("ownerId", "==", me)),
+              query(itemsCol, where("deletedAt", "==", null), where("shareMode", "==", "all")),
+              query(itemsCol, where("deletedAt", "==", null), where("shareMode", "==", "specific"), where("sharedWith", "array-contains", me))
+            ];
+
+        const [usersSnap, ...itemSnaps] = await Promise.all([
+          getDocs(collection(state.db, "saffron_vault", state.ns, "users")),
+          ...itemQueries.map(q => getDocs(q))
+        ]);
+
+        const loadedUsers = {};
+        usersSnap.forEach(d => { loadedUsers[d.id] = d.data(); });
+        state.users = loadedUsers;
         safeLocalSet(STORAGE_KEYS.USERS, state.users);
 
         const itemsRef = collection(state.db, "saffron_vault", state.ns, "items");
         const rawItems = {};
-        if (isAdminSession) {
-          (await getDocs(itemsRef)).forEach(d => { rawItems[d.id] = d.data(); });
-        } else {
-          const ownQ = query(itemsRef, where("ownerId", "==", myUid));
-          const allShareQ = query(itemsRef, where("deletedAt", "==", null), where("shareMode", "==", "all"));
-          const specShareQ = query(itemsRef, where("deletedAt", "==", null), where("shareMode", "==", "specific"), where("sharedWith", "array-contains", myUid));
-
-          const [ownRes, allRes, specRes] = await Promise.allSettled([getDocs(ownQ), getDocs(allShareQ), getDocs(specShareQ)]);
-          if (ownRes.status === "fulfilled") ownRes.value.forEach(d => { rawItems[d.id] = d.data(); });
-          else throw ownRes.reason;
-
-          for (const res of [allRes, specRes]) {
-            if (res.status === "fulfilled") res.value.forEach(d => { const data = d.data(); if (!data.deletedAt) rawItems[d.id] = data; });
-            else { partialShareDeferred = true; console.warn("Shared query deferred:", res.reason?.message || res.reason); }
-          }
-        }
-
+        itemSnaps.forEach(snap => snap.forEach(d => { rawItems[d.id] = d.data(); }));
         state.items = await hydrateItemsMap(rawItems);
         safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
 
@@ -1425,42 +1437,44 @@
             : `Status: <span class="text-emerald-400">Cloud Sync (User — Scoped Access)</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Permissions: Read own &amp; shared data; add/edit own entries only${partialShareDeferred ? "<br/><span class='text-amber-400'>Note: Check browser console for Firestore composite index link for shared items.</span>" : ""}<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
         );
 
-        const unsubUsers = isAdminSession
-          ? onSnapshot(collection(state.db, "saffron_vault", state.ns, "users"), snap => {
-              const fresh = {}; snap.forEach(d => { fresh[d.id] = d.data(); });
-              state.users = fresh; safeLocalSet(STORAGE_KEYS.USERS, state.users);
-              if (state.currentUser) {
-                if (!state.users[state.currentUser.userId]) { document.getElementById("logout-btn").click(); showToast("Your account was removed by Admin.", "error"); return; }
-                state.currentUser = state.users[state.currentUser.userId]; applyRoleUI(); renderVault(); renderAdminPanel();
-              }
-            }, err => console.error("Users listener error:", err))
-          : onSnapshot(doc(state.db, "saffron_vault", state.ns, "users", myUid), snap => {
-              if (!snap.exists()) { document.getElementById("logout-btn").click(); showToast("Your account was removed by Admin.", "error"); return; }
-              state.users[myUid] = snap.data(); state.currentUser = state.users[myUid]; safeLocalSet(STORAGE_KEYS.USERS, state.users); applyRoleUI(); renderVault();
-            }, err => console.error("Self user listener error:", err));
-        state.unsubs.push(unsubUsers);
+        const unsubUsers = onSnapshot(collection(state.db, "saffron_vault", state.ns, "users"), snap => {
+          const freshUsers = {};
+          snap.forEach(d => { freshUsers[d.id] = d.data(); });
+          state.users = freshUsers;
+          safeLocalSet(STORAGE_KEYS.USERS, state.users);
+          if (state.currentUser) {
+            if (!state.users[state.currentUser.userId]) {
+              document.getElementById("logout-btn").click();
+              showToast("Your account was removed by Admin.", "error");
+              return;
+            }
+            state.currentUser = state.users[state.currentUser.userId];
+            applyRoleUI();
+            renderVault();
+            if (hasAdminPrivileges()) renderAdminPanel();
+          }
+        }, err => console.error("Users listener error:", err));
 
-        if (isAdminSession) {
-          state.unsubs.push(onSnapshot(itemsRef, async snap => {
-            const fresh = {}; snap.forEach(d => { fresh[d.id] = d.data(); });
-            state.items = await hydrateItemsMap(fresh); safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
-            if (state.currentUser) refreshAllViews();
-          }, err => console.error("Items listener error:", err)));
-        } else {
-          const buckets = { own: {}, all: {}, spec: {} };
-          const syncMerged = async () => {
-            state.items = await hydrateItemsMap({ ...buckets.own, ...buckets.all, ...buckets.spec });
-            safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
-            if (state.currentUser) refreshAllViews();
-          };
-          state.unsubs.push(
-            onSnapshot(query(itemsRef, where("ownerId", "==", myUid)), async snap => { buckets.own = {}; snap.forEach(d => { buckets.own[d.id] = d.data(); }); await syncMerged(); }, err => console.error("Own items listener error:", err)),
-            onSnapshot(query(itemsRef, where("deletedAt", "==", null), where("shareMode", "==", "all")), async snap => { buckets.all = {}; snap.forEach(d => { const data = d.data(); if (!data.deletedAt) buckets.all[d.id] = data; }); await syncMerged(); }, () => {}),
-            onSnapshot(query(itemsRef, where("deletedAt", "==", null), where("shareMode", "==", "specific"), where("sharedWith", "array-contains", myUid)), async snap => { buckets.spec = {}; snap.forEach(d => { const data = d.data(); if (!data.deletedAt) buckets.spec[d.id] = data; }); await syncMerged(); }, () => {})
-          );
-        }
+        const queryBuckets = itemQueries.map(() => ({}));
+        const mergeAndSyncItems = async () => {
+          const mergedRaw = Object.assign({}, ...queryBuckets);
+          state.items = await hydrateItemsMap(mergedRaw);
+          safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
+          if (state.currentUser) refreshAllViews();
+        };
 
-        if (isAdminSession) {
+        const itemUnsubs = itemQueries.map((q, idx) =>
+          onSnapshot(q, async snap => {
+            const bucket = {};
+            snap.forEach(d => { bucket[d.id] = d.data(); });
+            queryBuckets[idx] = bucket;
+            await mergeAndSyncItems();
+          }, err => console.error(`Items listener [${idx}] error:`, err))
+        );
+
+        state.unsubs.push(unsubUsers, ...itemUnsubs);
+
+        if (hasAdminPrivileges()) {
           const alertCfgRef = doc(state.db, "saffron_vault", state.ns, "settings", "security_alert_config");
           try { const s = await getDoc(alertCfgRef); state.alertConfig = s.exists() ? { ...createEmptyAlertConfig(), ...s.data() } : createEmptyAlertConfig(); populateAlertConfigForm(); } catch {}
           state.unsubs.push(
