@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SaffronVault v3.8.t — Liquid Glass Encrypted Vault</title>
+  <title>SaffronVault v3.9 — Liquid Glass Encrypted Vault</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -56,7 +56,6 @@
     .card-dragging { opacity: 0.45; transform: scale(0.98); border-color: #FF7700 !important; }
     .card-drop-target { border-color: #FF7700 !important; box-shadow: 0 0 0 2px rgba(255, 119, 0, 0.38); }
 
-    /* Physical Liquid Glass — Restrained to Floating Nav Pill & Floating Dock */
     .liquid-glass {
       --mx: 50%;
       --my: 50%;
@@ -116,7 +115,6 @@
 </head>
 <body class="min-h-screen flex flex-col antialiased selection:bg-saffron-500 selection:text-black">
 
-  <!-- Optical SVG Refraction Filters (IOR 2.10 / Scale 85 / 50% Bevel / 14px RGB Split / 0.2px Micro-Frost) -->
   <svg width="0" height="0" aria-hidden="true" class="fixed pointer-events-none">
     <defs>
       <filter id="liquid-glass-nav" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
@@ -157,7 +155,7 @@
     };
     window.VAULT_NAMESPACE = "saffron-vault-prod";
     window.VAULT_AUTH_DOMAIN = "saffronvault.local";
-    window.VAULT_VERSION = "v3.8.t";
+    window.VAULT_VERSION = "v3.9";
     window.TRASH_RETENTION_DAYS = 30;
     window.MAX_LOGIN_ATTEMPTS = 5;
     window.LOCKOUT_DURATION_MS = 15 * 60 * 1000;
@@ -166,7 +164,6 @@
 
   <div id="toast-container" aria-live="polite" class="fixed bottom-20 sm:bottom-5 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
 
-  <!-- Vault Auto-Lock / Quick Lock Overlay -->
   <div id="lock-screen-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-obsidian-950/95 backdrop-blur-md flex items-center justify-center p-4">
     <div class="w-full max-w-sm card-surface border border-saffron-500/40 rounded-2xl p-6 shadow-2xl space-y-4 saffron-glow">
       <div class="flex items-center justify-between gap-2">
@@ -274,7 +271,6 @@
     </div>
   </div>
 
-  <!-- AUTH / LOGIN VIEW (Solid high-contrast form surface) -->
   <div id="auth-view" class="flex-1 flex flex-col items-center justify-center p-4">
     <div class="w-full max-w-md card-surface border border-zinc-800/90 rounded-2xl p-6 sm:p-7 saffron-glow">
       <div class="flex items-center justify-between gap-2 mb-6">
@@ -340,14 +336,14 @@
       <div class="mt-5 pt-4 border-t border-zinc-800/80 flex items-center justify-between text-[11px] text-zinc-500">
         <span id="client-ip-badge" class="font-mono">IP: detecting...</span>
         <div class="flex items-center gap-2 font-mono shrink-0">
-          <span id="login-version-badge" class="px-2 py-0.5 rounded-md bg-saffron-500/15 text-saffron-400 border border-saffron-500/30 font-semibold">v3.8.t</span>
+          <button id="login-version-badge" type="button" title="Check for updates and reload if changed"
+            class="version-check-btn px-2 py-0.5 rounded-md bg-saffron-500/15 hover:bg-saffron-500/30 text-saffron-400 border border-saffron-500/30 hover:border-saffron-500/60 font-semibold cursor-pointer transition">v3.9</button>
           <span class="text-zinc-400">safronvault</span>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- MAIN APP SHELL -->
   <div id="app-view" class="hidden flex-1 flex flex-col pb-24">
     <header class="sticky top-0 z-30 pointer-events-none px-3 sm:px-6 pt-3 pb-2">
       <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
@@ -358,11 +354,11 @@
             </svg>
           </div>
           <span class="font-bold text-sm tracking-tight text-white">Saffron<span class="text-saffron-500">Vault</span></span>
-          <span class="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-mono rounded-full bg-zinc-950 text-zinc-400 border border-zinc-800">v3.8.t</span>
+          <button id="app-version-badge" type="button" title="Check for updates and reload if changed"
+            class="version-check-btn px-2 py-0.5 text-[10px] font-mono rounded-full bg-zinc-950 hover:bg-saffron-500/15 text-zinc-400 hover:text-saffron-400 border border-zinc-800 hover:border-saffron-500/50 cursor-pointer transition">v3.9</button>
           <span id="role-badge" class="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-full bg-saffron-500/15 text-saffron-400 border border-saffron-500/30">USER</span>
         </div>
 
-        <!-- Floating Liquid Glass Navigation Pill -->
         <nav id="liquid-nav-pill" data-lg-filter="nav" aria-label="Primary Navigation"
           class="liquid-glass pointer-events-auto order-3 lg:order-2 w-full lg:w-auto flex items-center gap-1 p-1.5 rounded-full overflow-x-auto no-scrollbar">
           <button data-tab="vault" type="button" class="nav-tab whitespace-nowrap px-3.5 py-1.5 rounded-full text-xs font-semibold bg-saffron-500 text-black transition">My Vault</button>
@@ -724,7 +720,6 @@
       </div>
     </section>
 
-    <!-- Floating Liquid Glass Action Dock -->
     <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none px-3 max-w-full">
       <div id="liquid-action-dock" data-lg-filter="dock" class="liquid-glass pointer-events-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-full">
         <button id="dock-add-btn" type="button" class="px-3.5 py-1.5 rounded-full bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-xs transition whitespace-nowrap">+ New</button>
@@ -738,7 +733,6 @@
     </div>
   </div>
 
-  <!-- ADD / EDIT ENTRY MODAL -->
   <div id="entry-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
     <div class="bg-obsidian-900 border border-zinc-800 rounded-2xl max-w-lg w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
       <div class="flex items-center justify-between px-5 py-4 border-b border-zinc-800/80 shrink-0">
@@ -878,7 +872,6 @@
     const MAX_ATTEMPTS = window.MAX_LOGIN_ATTEMPTS || 5;
     const LOCKOUT_MS = window.LOCKOUT_DURATION_MS || (15 * 60 * 1000);
 
-    // --- PROCEDURAL LIQUID GLASS NORMAL MAP ENGINE (50% Convex Meniscus, IOR 2.10, 14px RGB Split) ---
     function generateBevelNormalMap(width, height, radiusPx) {
       const w = Math.max(48, Math.min(512, Math.round(width)));
       const h = Math.max(28, Math.min(128, Math.round(height)));
@@ -927,6 +920,7 @@
       return canvas.toDataURL("image/png");
     }
 
+    const boundLiquidSurfaces = new Set();
     function bindLiquidGlassSurface(elId, feImageId) {
       const el = document.getElementById(elId);
       const feImg = document.getElementById(feImageId);
@@ -943,13 +937,16 @@
         feImg.setAttribute("href", url);
         feImg.setAttributeNS("http://www.w3.org/1999/xlink", "href", url);
       };
-      if (window.ResizeObserver) new ResizeObserver(updateMap).observe(el);
-      window.addEventListener("resize", updateMap);
-      el.addEventListener("pointermove", (e) => {
-        const r = el.getBoundingClientRect();
-        el.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
-        el.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100}%`);
-      });
+      if (!boundLiquidSurfaces.has(elId)) {
+        boundLiquidSurfaces.add(elId);
+        if (window.ResizeObserver) new ResizeObserver(updateMap).observe(el);
+        window.addEventListener("resize", updateMap);
+        el.addEventListener("pointermove", (e) => {
+          const r = el.getBoundingClientRect();
+          el.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
+          el.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100}%`);
+        });
+      }
       requestAnimationFrame(updateMap);
     }
 
@@ -1008,7 +1005,6 @@
       lastCloudError: "None", ns: window.VAULT_NAMESPACE || "saffron-vault-prod"
     };
 
-    // --- IDLE AUTO-LOCK & QUICK LOCK ENGINE ---
     function syncIdleSettingsUI() {
       const sel = document.getElementById("idle-timeout-select");
       const badge = document.getElementById("idle-status-badge");
@@ -2366,11 +2362,82 @@
     });
     document.getElementById("clear-cloud-config").addEventListener("click", async () => { safeLocalRemove(STORAGE_KEYS.CLOUD_CFG); state.cloudEnabled = false; cloudModal.classList.add("hidden"); await initCloudIfConfigured(); showToast("Reset to embedded safronvault config", "info"); });
 
+    let baselineHtmlHash = null;
+    let isCheckingUpdate = false;
+
+    async function sha256Hex(str) {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+      return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function extractRemoteVersion(html) {
+      const m = html.match(/window\.VAULT_VERSION\s*=\s*["']([^"']+)["']/);
+      return m ? m[1] : null;
+    }
+
+    async function fetchLivePageSignature() {
+      const baseUrl = window.location.href.split("#")[0].split("?")[0];
+      const sep = baseUrl.includes("?") ? "&" : "?";
+      const res = await fetch(`${baseUrl}${sep}sv_check=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const html = await res.text();
+      return { baseUrl, hash: await sha256Hex(html), version: extractRemoteVersion(html) };
+    }
+
+    async function captureBuildBaseline() {
+      if (window.location.protocol === "file:") return;
+      try {
+        const sig = await fetchLivePageSignature();
+        baselineHtmlHash = (sig.version && sig.version !== window.VAULT_VERSION) ? "__STALE__" : sig.hash;
+      } catch {}
+    }
+
+    async function checkAndReloadIfChanged() {
+      if (isCheckingUpdate) return;
+      if (window.location.protocol === "file:") {
+        showToast("Local file mode — refresh manually to load file edits.", "info");
+        return;
+      }
+
+      isCheckingUpdate = true;
+      const badges = document.querySelectorAll(".version-check-btn");
+      badges.forEach(b => { b.disabled = true; b.textContent = "Checking..."; });
+
+      try {
+        const sig = await fetchLivePageSignature();
+        const versionChanged = Boolean(sig.version && sig.version !== window.VAULT_VERSION);
+        const contentChanged = Boolean(baselineHtmlHash && sig.hash !== baselineHtmlHash);
+
+        if (versionChanged || contentChanged) {
+          const label = versionChanged ? ` (${sig.version})` : "";
+          showToast(`Update detected${label} — reloading...`, "success");
+          await fetch(sig.baseUrl, { cache: "reload" }).catch(() => {});
+          setTimeout(() => window.location.reload(), 350);
+          return;
+        }
+
+        if (!baselineHtmlHash) baselineHtmlHash = sig.hash;
+        showToast(`No changes found — already on ${window.VAULT_VERSION}`, "info");
+      } catch {
+        showToast("Could not check for updates right now.", "error");
+      } finally {
+        isCheckingUpdate = false;
+        badges.forEach(b => {
+          b.disabled = false;
+          b.textContent = window.VAULT_VERSION || "v3.9";
+        });
+      }
+    }
+
     state.deltas = safeLocalGet(STORAGE_KEYS.DELTAS, []);
     state.securityAlerts = safeLocalGet(STORAGE_KEYS.ALERTS_LOG, []);
-    const versionBadgeEl = document.getElementById("login-version-badge");
-    if (versionBadgeEl && window.VAULT_VERSION) versionBadgeEl.textContent = window.VAULT_VERSION;
+    document.querySelectorAll(".version-check-btn").forEach(btn => {
+      btn.textContent = window.VAULT_VERSION || "v3.9";
+      btn.addEventListener("click", checkAndReloadIfChanged);
+    });
+
     syncIdleSettingsUI();
+    await captureBuildBaseline();
     await initCloudIfConfigured();
     await detectClientIP();
     await checkActiveLoginLockout("");
