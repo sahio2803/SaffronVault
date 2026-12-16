@@ -1,0 +1,79 @@
+body {
+  background-color: #09090B;
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(255, 119, 0, 0.09), transparent),
+    radial-gradient(ellipse 50% 40% at 100% 100%, rgba(255, 119, 0, 0.05), transparent);
+  color: #F4F4F5;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #121215; }
+::-webkit-scrollbar-thumb { background: #2E2E36; border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: #FF7700; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+.saffron-glow {
+  box-shadow: 0 0 32px rgba(255, 119, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.card-surface {
+  background: linear-gradient(180deg, rgba(24, 24, 28, 0.96) 0%, rgba(16, 16, 20, 0.99) 100%);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+#vault-grid:not(.arranging) .card-surface:hover,
+#trash-grid .card-surface:hover,
+#admin-all-items-grid .card-surface:hover {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 119, 0, 0.24);
+}
+
+.tap-copy {
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+}
+
+.tap-copy:hover {
+  border-color: rgba(255, 119, 0, 0.55);
+  background-color: rgba(255, 119, 0, 0.08);
+}
+
+.tap-copy:active {
+  transform: scale(0.988);
+}
+
+.copied-flash {
+  border-color: #FF7700 !important;
+  background-color: rgba(255, 119, 0, 0.2) !important;
+}
+
+.card-dragging {
+  opacity: 0.45;
+  transform: scale(0.98);
+  border-color: #FF7700 !important;
+}
+
+.card-drop-target {
+  border-color: #FF7700 !important;
+  box-shadow: 0 0 0 2px rgba(255, 119, 0, 0.38);
+}
+
+.totp-progress-bar {
+  transition: width 0.9s linear, background-color 0.2s ease;
+}
+
+.shield-active-btn {
+  border-color: rgba(56, 189, 248, 0.7) !important;
+  background-color: rgba(14, 165, 233, 0.2) !important;
+  color: #7DD3FC !important;
+}
+
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-toast {
+  animation: fadeSlideUp 0.18s ease-out;
+}
