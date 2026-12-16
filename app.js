@@ -56,59 +56,38 @@ const STORAGE_KEYS = {
 
 const savedIdleMin = Number(safeLocalGet(STORAGE_KEYS.IDLE_MIN, window.DEFAULT_IDLE_LOCK_MINUTES || 5));
 const decryptionCache = new Map();
+const hibpResults = new Map();
 
 const state = {
   users: {}, items: {}, rawItems: {}, deltas: [], securityAlerts: [],
   alertConfig: createEmptyAlertConfig(), clientIp: "unknown_ip",
   isLockedOut: false, isVaultLocked: false, isAuthenticating: false,
   lockoutInterval: null, idleTimerInterval: null, totpTickerInterval: null,
-  lastActivityAt: Date.now(),
+  lastTotpWindow: -1, lastActivityAt: Date.now(),
   idleTimeoutMin: Number.isFinite(savedIdleMin) && savedIdleMin >= 0 ? savedIdleMin : 5,
   privacyShield: Boolean(safeLocalGet(STORAGE_KEYS.SHIELD, false)),
   currentUser: null, vaultEncryptionSecret: null, pending2FAUser: null, temp2FASecret: null,
   filterType: "all", healthSubFilter: "all", activeTag: "", searchQuery: "",
-  breachedCounts: {}, hibpScanning: false,
   arrangeMode: false, draggedCardId: null,
   adminUserFilter: "all", adminStatusFilter: "all", passMode: "default",
   cloudEnabled: false, firebaseApp: null, auth: null, db: null, unsubs: [],
   lastCloudError: "None", ns: window.VAULT_NAMESPACE || "saffron-vault-prod"
 };
 
-function escapeHTML(str = "") {
-  return String(str).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
-}
-
-function showToast(msg, type = "info") {
-  const el = document.createElement("div");
-  const colors = type === "error"
-    ? "bg-red-950/95 border-red-700 text-red-200"
-    : type === "success"
-      ? "bg-obsidian-900/95 border-saffron-500 text-saffron-300"
-      : "bg-obsidian-900/95 border-zinc-700 text-zinc-200";
-  el.className = `animate-toast px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl transition-all ${colors}`;
-  el.textContent = msg;
-  document.getElementById("toast-container").appendChild(el);
-  setTimeout(() => el.remove(), 2600);
-}
-
 // --- PRIVACY SHIELD (TRAVEL MODE) ---
-function syncPrivacyShieldUI(hiddenCount = 0) {
-  const active = Boolean(state.privacyShield);
+function syncPrivacyShieldUI() {
+  const on = state.privacyShield;
   ["header-shield-btn", "dock-shield-btn"].forEach(id => {
-    const btn = document.getElementById(id);
-    if (btn) btn.classList.toggle("shield-active-btn", active);
+    document.getElementById(id)?.classList.toggle("shield-active-btn", on);
   });
-  const banner = document.getElementById("privacy-shield-banner");
-  const countEl = document.getElementById("shield-hidden-count");
-  if (countEl) countEl.textContent = String(hiddenCount);
-  if (banner) banner.classList.toggle("hidden", !active);
 }
 
-function togglePrivacyShield(forceState = null) {
-  state.privacyShield = forceState === null ? !state.privacyShield : Boolean(forceState);
+function togglePrivacyShield(forceVal = null) {
+  state.privacyShield = typeof forceVal === "boolean" ? forceVal : !state.privacyShield;
   safeLocalSet(STORAGE_KEYS.SHIELD, state.privacyShield);
-  renderVault();
-  showToast(state.privacyShield ? "Privacy Shield ON — sensitive items hidden" : "Privacy Shield OFF", "info");
+  syncPrivacyShieldUI();
+  refreshAllViews();
+  showToast(state.privacyShield ? "Privacy Shield ON — sensitive entries hidden" : "Privacy Shield OFF", "info");
 }
 
 ["header-shield-btn", "dock-shield-btn"].forEach(id => {
@@ -133,7 +112,9 @@ function updateIdleCountdownBadge() {
     return;
   }
   const remMs = Math.max(0, (state.idleTimeoutMin * 60000) - (Date.now() - state.lastActivityAt));
-  el.textContent = `${Math.floor(remMs / 60000)}:${String(Math.floor((remMs % 60000) / 1000)).padStart(2, "0")}`;
+  const m = Math.floor(remMs / 60000);
+  const s = Math.floor((remMs % 60000) / 1000);
+  el.textContent = `${m}:${String(s).padStart(2, "0")}`;
 }
 
 function stopIdleWatcher() {
@@ -160,9 +141,8 @@ function lockVault(reason = "Quick Lock") {
   if (!state.currentUser || state.isVaultLocked) return;
   state.isVaultLocked = true;
   state.vaultEncryptionSecret = null;
-  state.breachedCounts = {};
   decryptionCache.clear();
-  stopTotpTicker();
+  hibpResults.clear();
   state.items = {};
   safeLocalRemove(STORAGE_KEYS.ITEMS);
 
@@ -188,7 +168,10 @@ let lastActivityThrottle = 0;
 ["pointerdown", "keydown", "scroll", "touchstart"].forEach(evt => {
   window.addEventListener(evt, () => {
     const now = Date.now();
-    if (now - lastActivityThrottle > 1000) { lastActivityThrottle = now; resetIdleActivity(); }
+    if (now - lastActivityThrottle > 1000) {
+      lastActivityThrottle = now;
+      resetIdleActivity();
+    }
   }, { passive: true });
 });
 
@@ -217,9 +200,12 @@ document.getElementById("lock-screen-logout-btn").addEventListener("click", () =
 document.getElementById("unlock-vault-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!state.currentUser || !state.auth) return;
-  const uid = state.currentUser.userId, pass = document.getElementById("unlock-vault-pass").value;
-  const errEl = document.getElementById("unlock-vault-error"), btn = document.getElementById("unlock-vault-submit-btn");
-  errEl.classList.add("hidden"); btn.disabled = true; btn.textContent = "Unlocking...";
+  const uid = state.currentUser.userId;
+  const pass = document.getElementById("unlock-vault-pass").value;
+  const errEl = document.getElementById("unlock-vault-error");
+  const btn = document.getElementById("unlock-vault-submit-btn");
+  errEl.classList.add("hidden");
+  btn.disabled = true; btn.textContent = "Unlocking...";
   try {
     await signInWithEmailAndPassword(state.auth, userIdToAuthEmail(uid), pass);
     state.vaultEncryptionSecret = `${uid}:${pass}`;
@@ -229,7 +215,6 @@ document.getElementById("unlock-vault-form").addEventListener("submit", async (e
     document.getElementById("lock-screen-modal").classList.add("hidden");
     document.getElementById("unlock-vault-pass").value = "";
     resetIdleActivity();
-    startTotpTicker();
     refreshAllViews();
     showToast("Vault unlocked", "success");
   } catch {
@@ -242,7 +227,7 @@ document.getElementById("unlock-vault-form").addEventListener("submit", async (e
   }
 });
 
-// --- IP DETECTION & LOGIN REGULATOR ---
+// --- IP & LOGIN REGULATOR ---
 async function fetchIpFromEndpoint(url) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 4000);
@@ -364,11 +349,10 @@ async function clearLoginAttemptsForSuccess(uid) {
   updateLockoutUI(0, "");
 }
 
-// --- WEB CRYPTO AES-GCM + IN-MEMORY DECRYPTION CACHE ---
+// --- WEB CRYPTO AES-GCM + DECRYPTION CACHE ---
 const textEncoder = new TextEncoder(), textDecoder = new TextDecoder();
 function bytesToBase64(bytes) { let bin = ""; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); return btoa(bin); }
 function base64ToBytes(b64) { const bin = atob(b64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
-
 async function deriveVaultKey(secret, saltBytes) {
   const km = await crypto.subtle.importKey("raw", textEncoder.encode(secret), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey({ name: "PBKDF2", salt: saltBytes, iterations: 150000, hash: "SHA-256" }, km, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
@@ -401,7 +385,11 @@ async function encodeVaultRecordForStorage(record, secretOverride = null) {
     notesList: cleanRecord.notesList || [],
     notes: cleanRecord.notes || ""
   }, secret);
-  return { ...cleanRecord, password: "", totpSecret: "", address: "", coords: "", imageUrl: "", notesList: [], notes: "", encryptedSecrets: cipherBundle };
+  return {
+    ...cleanRecord,
+    password: "", totpSecret: "", address: "", coords: "", imageUrl: "", notesList: [], notes: "",
+    encryptedSecrets: cipherBundle
+  };
 }
 
 async function decodeVaultRecordFromStorage(rawItem) {
@@ -444,7 +432,7 @@ async function hydrateItemsMap(rawMap) {
   return Object.fromEntries(decoded);
 }
 
-// --- CLIPBOARD COPY (Standard — No Auto-Clear Timer) ---
+// --- CLIPBOARD ---
 async function copyTextToClipboard(text, targetEl = null) {
   if (!text) return;
   let copied = false;
@@ -460,215 +448,23 @@ async function copyTextToClipboard(text, targetEl = null) {
   } else showToast("Unable to copy automatically.", "error");
 }
 
-// --- TOTP (RFC 6238) + LIVE PER-ENTRY TOTP TICKER ---
-const BASE32_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-function generateBase32Secret(length = 16) {
-  const arr = new Uint8Array(length); crypto.getRandomValues(arr);
-  return Array.from(arr, b => BASE32_CHARS[b % 32]).join("");
-}
-function cleanBase32Secret(raw = "") {
-  return String(raw || "").toUpperCase().replace(/[^A-Z2-7]/g, "");
-}
-function base32ToBytes(base32) {
-  const clean = cleanBase32Secret(base32);
-  let bits = "";
-  for (const c of clean) bits += BASE32_CHARS.indexOf(c).toString(2).padStart(5, "0");
-  const bytes = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
-  return new Uint8Array(bytes);
-}
-async function computeTOTP(secret, windowOffset = 0) {
-  const keyBytes = base32ToBytes(secret);
-  if (!keyBytes.length) return "------";
-  const buf = new ArrayBuffer(8);
-  new DataView(buf).setUint32(4, Math.floor(Date.now() / 30000) + windowOffset, false);
-  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, buf));
-  const off = sig[sig.length - 1] & 0x0f;
-  return ((((sig[off] & 0x7f) << 24) | ((sig[off + 1] & 0xff) << 16) | ((sig[off + 2] & 0xff) << 8) | (sig[off + 3] & 0xff)) % 1000000).toString().padStart(6, "0");
-}
-async function verifyTOTP(secret, token) {
-  if (!/^\d{6}$/.test(token)) return false;
-  for (const w of [-1, 0, 1]) if ((await computeTOTP(secret, w)) === token) return true;
-  return false;
-}
-
-async function refreshLiveTotpRows() {
-  const rows = document.querySelectorAll(".live-totp-row");
-  if (!rows.length) return;
-  const nowSec = Math.floor(Date.now() / 1000);
-  const rem = 30 - (nowSec % 30);
-  const pct = (rem / 30) * 100;
-  const urgent = rem <= 5;
-  const step = Math.floor(nowSec / 30);
-
-  await Promise.all(Array.from(rows).map(async row => {
-    const secret = row.dataset.totpSecret;
-    if (!secret) return;
-    if (row.dataset.lastStep !== String(step)) {
-      const code = await computeTOTP(secret, 0);
-      row.dataset.lastStep = String(step);
-      row.dataset.copy = code;
-      const codeEl = row.querySelector(".totp-code-value");
-      if (codeEl) codeEl.textContent = code.length === 6 ? `${code.slice(0, 3)} ${code.slice(3)}` : code;
-    }
-    const secEl = row.querySelector(".totp-sec-left");
-    if (secEl) {
-      secEl.textContent = `${rem}s`;
-      secEl.className = `totp-sec-left text-[10px] font-mono ${urgent ? "text-red-400" : "text-zinc-400"}`;
-    }
-    const barEl = row.querySelector(".totp-progress-bar");
-    if (barEl) {
-      barEl.style.width = `${pct}%`;
-      barEl.className = `totp-progress-bar h-full ${urgent ? "bg-red-500" : "bg-saffron-500"}`;
-    }
-  }));
-}
-
-function stopTotpTicker() {
-  if (state.totpTickerInterval) { clearInterval(state.totpTickerInterval); state.totpTickerInterval = null; }
-}
-function startTotpTicker() {
-  stopTotpTicker();
-  refreshLiveTotpRows();
-  state.totpTickerInterval = setInterval(() => {
-    if (!state.currentUser || state.isVaultLocked) return;
-    refreshLiveTotpRows();
-  }, 1000);
-}
-
-// --- PASSWORD HEALTH AUDIT & ZERO-KNOWLEDGE HIBP k-ANONYMITY CHECK ---
-function getPasswordScore(pass = "") {
-  if (!pass) return 0;
-  return (pass.length >= 8) + (pass.length >= 12) + (/[A-Z]/.test(pass) && /[a-z]/.test(pass)) + (/\d/.test(pass)) + (/[^A-Za-z0-9]/.test(pass));
-}
-function updatePasswordStrengthUI(pass = "") {
-  const bar = document.getElementById("pass-strength-bar"), label = document.getElementById("pass-strength-label");
-  if (!bar || !label) return;
-  if (!pass) { bar.className = "h-full w-0 bg-zinc-600 transition-all duration-200"; label.textContent = "Strength"; label.className = "text-[10px] font-mono text-zinc-500"; return; }
-  const score = getPasswordScore(pass);
-  if (score <= 2) { bar.className = "h-full w-1/3 bg-red-500 transition-all duration-200"; label.textContent = "Weak"; label.className = "text-[10px] font-mono text-red-400"; }
-  else if (score <= 4) { bar.className = "h-full w-2/3 bg-amber-400 transition-all duration-200"; label.textContent = "Good"; label.className = "text-[10px] font-mono text-amber-400"; }
-  else { bar.className = "h-full w-full bg-emerald-400 transition-all duration-200"; label.textContent = "Strong"; label.className = "text-[10px] font-mono text-emerald-400"; }
-}
-
-function computePasswordHealthMap(accessibleActiveItems) {
-  const passCounts = new Map();
-  const creds = accessibleActiveItems.filter(i => i.type === "credential" && !i._lockedByOtherKey && i.password);
-  creds.forEach(i => passCounts.set(i.password, (passCounts.get(i.password) || 0) + 1));
-
-  const healthById = {};
-  creds.forEach(i => {
-    const weak = getPasswordScore(i.password) <= 2;
-    const reused = (passCounts.get(i.password) || 0) > 1;
-    const breachCount = state.breachedCounts[i.id] || 0;
-    const breached = breachCount > 0;
-    if (weak || reused || breached) healthById[i.id] = { weak, reused, breached, breachCount };
-  });
-  return healthById;
-}
-
-async function sha1UpperHex(str) {
-  const buf = await crypto.subtle.digest("SHA-1", textEncoder.encode(str));
-  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
-}
-
-async function runHibpBreachScan() {
-  if (state.hibpScanning || !state.currentUser || state.isVaultLocked) return;
-  const me = state.currentUser.userId;
-  const creds = Object.values(state.items).filter(i => !i.deletedAt && !i._lockedByOtherKey && i.type === "credential" && i.password && (i.ownerId === me || isSharedWithUser(i, me)));
-  if (!creds.length) { showToast("No decrypted credentials to scan.", "info"); return; }
-
-  state.hibpScanning = true;
-  const btn = document.getElementById("run-hibp-scan-btn");
-  const statusEl = document.getElementById("hibp-scan-status");
-  btn.disabled = true; btn.textContent = "Scanning...";
-  statusEl.textContent = `Checking ${creds.length} credential(s) via k-Anonymity...`;
-
-  try {
-    const prefixCache = new Map();
-    const nextBreaches = {};
-    let breachedItems = 0;
-
-    for (const item of creds) {
-      const hash = await sha1UpperHex(item.password);
-      const prefix = hash.slice(0, 5), suffix = hash.slice(5);
-      if (!prefixCache.has(prefix)) {
-        const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, { headers: { "Add-Padding": "true" } });
-        if (!res.ok) throw new Error(`HIBP HTTP ${res.status}`);
-        const text = await res.text();
-        const suffixMap = new Map();
-        text.split(/\r?\n/).forEach(line => {
-          const [sfx, cnt] = line.split(":");
-          if (sfx && cnt) suffixMap.set(sfx.trim().toUpperCase(), parseInt(cnt, 10) || 0);
-        });
-        prefixCache.set(prefix, suffixMap);
-      }
-      const count = prefixCache.get(prefix).get(suffix) || 0;
-      if (count > 0) { nextBreaches[item.id] = count; breachedItems++; }
-    }
-
-    state.breachedCounts = nextBreaches;
-    statusEl.textContent = breachedItems > 0 ? `${breachedItems} breached password(s) found` : `0 breaches across ${creds.length} password(s)`;
-    renderVault();
-    showToast(breachedItems > 0 ? `Warning: ${breachedItems} password(s) found in public breaches!` : "Clean scan — no breached passwords found.", breachedItems > 0 ? "error" : "success");
-  } catch (err) {
-    console.error("HIBP scan error:", err);
-    statusEl.textContent = "Breach scan unavailable right now";
-    showToast("Could not reach Have I Been Pwned API.", "error");
-  } finally {
-    state.hibpScanning = false;
-    btn.disabled = false; btn.textContent = "Scan Breaches (HIBP)";
-  }
-}
-
-document.getElementById("run-hibp-scan-btn").addEventListener("click", runHibpBreachScan);
-document.querySelectorAll(".health-sub-btn").forEach(btn => btn.addEventListener("click", () => {
-  state.healthSubFilter = btn.dataset.healthSub;
-  document.querySelectorAll(".health-sub-btn").forEach(b => {
-    const active = b.dataset.healthSub === state.healthSubFilter;
-    b.className = active
-      ? "health-sub-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-500/20 text-red-300 border border-red-500/40 transition"
-      : "health-sub-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 transition";
-  });
-  renderVault();
-}));
-
-// --- TAGS, SHARING EXPIRY & HELPERS ---
-function parseTagsInput(raw = "") {
-  const seen = new Set();
-  return String(raw || "")
-    .split(/[\s,]+/)
-    .map(t => t.trim().replace(/^#+/, "").toLowerCase().replace(/[^a-z0-9_-]/g, ""))
-    .filter(t => t.length > 0 && !seen.has(t) && seen.add(t))
-    .slice(0, 12);
-}
-
-function getItemTagsArray(item) {
-  return Array.isArray(item?.tags) ? item.tags.filter(Boolean) : [];
-}
-
-function isShareExpired(item) {
-  if (!item || !item.shareExpiresAt) return false;
-  const ts = new Date(item.shareExpiresAt).getTime();
-  return Number.isFinite(ts) && Date.now() >= ts;
-}
-
-function formatExpiryRemaining(isoStr) {
-  if (!isoStr) return "";
-  const remMs = new Date(isoStr).getTime() - Date.now();
-  if (remMs <= 0) return "Expired";
-  const hrs = Math.ceil(remMs / 3600000);
-  if (hrs < 24) return `${hrs}h left`;
-  return `${Math.ceil(remMs / 86400000)}d left`;
-}
-
+// --- NOTES, TAGS, DRIVE, MAPS & SHARE EXPIRY HELPERS ---
 function getItemNotesArray(item) {
   if (!item) return [];
   if (Array.isArray(item.notesList)) {
     return item.notesList.map((n, idx) => typeof n === "object" && n ? { label: String(n.label || `#${idx + 1}`).trim() || `#${idx + 1}`, text: String(n.text || "") } : { label: `#${idx + 1}`, text: String(n || "") }).filter(n => n.text.trim().length > 0);
   }
   return typeof item.notes === "string" && item.notes.trim().length > 0 ? [{ label: "#1", text: item.notes }] : [];
+}
+
+function parseTagsInput(raw = "") {
+  const tokens = String(raw).split(/[\s,]+/).map(t => t.trim().replace(/^#+/, "").toLowerCase().replace(/[^a-z0-9_-]/g, "")).filter(Boolean);
+  return Array.from(new Set(tokens)).slice(0, 10);
+}
+
+function getItemTags(item) {
+  if (!item || !Array.isArray(item.tags)) return [];
+  return item.tags.map(t => String(t).trim().toLowerCase()).filter(Boolean);
 }
 
 function extractGoogleDriveFileId(url = "") {
@@ -686,16 +482,134 @@ function buildGoogleMapsURL(address = "", coords = "") {
   return q ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` : "";
 }
 
+function getShareExpiryMs(item) {
+  if (!item || !item.shareExpiresAt) return null;
+  const n = typeof item.shareExpiresAt === "number" ? item.shareExpiresAt : Date.parse(item.shareExpiresAt);
+  return Number.isFinite(n) ? n : null;
+}
+
+function isShareExpired(item) {
+  const exp = getShareExpiryMs(item);
+  return Boolean(exp && Date.now() >= exp);
+}
+
+function formatShareExpiryShort(expMs) {
+  const diff = expMs - Date.now();
+  if (diff <= 0) return "Expired";
+  const mins = Math.ceil(diff / 60000);
+  if (mins < 60) return `${mins}m`;
+  const hrs = Math.ceil(diff / 3600000);
+  if (hrs < 48) return `${hrs}h`;
+  return `${Math.ceil(diff / 86400000)}d`;
+}
+
 function isRootAdmin(user = state.currentUser) { return Boolean(user && (user.userId === "admin" || user.role === "admin")); }
 function isAssignedAdmin(user = state.currentUser) { return Boolean(user && user.role === "subadmin"); }
 function hasAdminPrivileges(user = state.currentUser) { return isRootAdmin(user) || isAssignedAdmin(user); }
-
 function isSharedWithUser(item, userId) {
   if (!item || item.ownerId === userId || item.deletedAt) return false;
   if (isShareExpired(item)) return false;
   return item.shareMode === "all" || (item.shareMode === "specific" && Array.isArray(item.sharedWith) && item.sharedWith.includes(userId));
 }
 
+// --- PASSWORD HEALTH & ZERO-KNOWLEDGE HIBP K-ANONYMITY ---
+function evaluatePasswordScore(pass = "") {
+  if (!pass) return 0;
+  return (pass.length >= 8) + (pass.length >= 12) + (/[A-Z]/.test(pass) && /[a-z]/.test(pass)) + (/\d/.test(pass)) + (/[^A-Za-z0-9]/.test(pass));
+}
+
+function updatePasswordStrengthUI(pass = "") {
+  const bar = document.getElementById("pass-strength-bar"), label = document.getElementById("pass-strength-label");
+  if (!bar || !label) return;
+  if (!pass) { bar.className = "h-full w-0 bg-zinc-600 transition-all duration-200"; label.textContent = "Strength"; label.className = "text-[10px] font-mono text-zinc-500"; return; }
+  const score = evaluatePasswordScore(pass);
+  if (score <= 2) { bar.className = "h-full w-1/3 bg-red-500 transition-all duration-200"; label.textContent = "Weak"; label.className = "text-[10px] font-mono text-red-400"; }
+  else if (score <= 4) { bar.className = "h-full w-2/3 bg-amber-400 transition-all duration-200"; label.textContent = "Good"; label.className = "text-[10px] font-mono text-amber-400"; }
+  else { bar.className = "h-full w-full bg-emerald-400 transition-all duration-200"; label.textContent = "Strong"; label.className = "text-[10px] font-mono text-emerald-400"; }
+}
+
+function computePasswordHealthMap(activeItems, userId) {
+  const ownedCreds = activeItems.filter(i => i.ownerId === userId && i.type === "credential" && i.password && !i._lockedByOtherKey);
+  const counts = new Map();
+  ownedCreds.forEach(i => counts.set(i.password, (counts.get(i.password) || 0) + 1));
+
+  const map = new Map();
+  for (const item of ownedCreds) {
+    const weak = evaluatePasswordScore(item.password) <= 2;
+    const reused = (counts.get(item.password) || 0) > 1;
+    const breachCount = hibpResults.get(item.password) || 0;
+    const breached = breachCount > 0;
+    if (weak || reused || breached) {
+      map.set(item.id, { weak, reused, breached, breachCount });
+    }
+  }
+  return map;
+}
+
+async function sha1HexUpper(str) {
+  const buf = await crypto.subtle.digest("SHA-1", textEncoder.encode(str));
+  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+async function runHibpBreachScan() {
+  if (!state.currentUser || state.isVaultLocked) return;
+  const me = state.currentUser.userId;
+  const btn = document.getElementById("run-hibp-scan-btn");
+  const statusEl = document.getElementById("hibp-scan-status");
+  const uniquePasswords = Array.from(new Set(
+    Object.values(state.items)
+      .filter(i => !i.deletedAt && i.ownerId === me && i.type === "credential" && i.password && !i._lockedByOtherKey)
+      .map(i => i.password)
+  ));
+
+  if (!uniquePasswords.length) {
+    showToast("No owned passwords to scan.", "info");
+    return;
+  }
+
+  btn.disabled = true; btn.textContent = "Scanning...";
+  statusEl.textContent = `Checking ${uniquePasswords.length} password(s) via k-Anonymity...`;
+
+  try {
+    const hashPairs = await Promise.all(uniquePasswords.map(async p => {
+      const h = await sha1HexUpper(p);
+      return { pass: p, prefix: h.slice(0, 5), suffix: h.slice(5) };
+    }));
+    const prefixes = Array.from(new Set(hashPairs.map(x => x.prefix)));
+    const prefixResponses = new Map();
+
+    await Promise.all(prefixes.map(async prefix => {
+      const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, { headers: { "Add-Padding": "true" } });
+      if (!res.ok) throw new Error(`HIBP HTTP ${res.status}`);
+      prefixResponses.set(prefix, await res.text());
+    }));
+
+    let breachedFound = 0;
+    for (const { pass, prefix, suffix } of hashPairs) {
+      const body = prefixResponses.get(prefix) || "";
+      const match = body.split(/\r?\n/).find(line => line.startsWith(`${suffix}:`));
+      const count = match ? (parseInt(match.split(":")[1], 10) || 0) : 0;
+      hibpResults.set(pass, count);
+      if (count > 0) breachedFound++;
+    }
+
+    statusEl.textContent = breachedFound > 0
+      ? `Scan done: ${breachedFound} breached password(s) found`
+      : `Scan done: 0 breaches across ${uniquePasswords.length} password(s)`;
+    showToast(breachedFound > 0 ? `Found ${breachedFound} breached password(s)!` : "All scanned passwords are clean!", breachedFound > 0 ? "error" : "success");
+    renderVault();
+  } catch (err) {
+    console.error("HIBP scan error:", err);
+    statusEl.textContent = "Breach scan failed (network blocked)";
+    showToast("Could not reach HIBP API right now.", "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Scan Breaches (HIBP)";
+  }
+}
+
+document.getElementById("run-hibp-scan-btn").addEventListener("click", runHibpBreachScan);
+
+// --- MODALS & TOTP ENGINE ---
 function requireAdminActionAuth(actionDescription) {
   return new Promise((resolve) => {
     if (!hasAdminPrivileges()) { showToast("Admin privileges required.", "error"); resolve(false); return; }
@@ -721,6 +635,78 @@ function askConfirmation(title, message, confirmLabel = "Delete Forever") {
   });
 }
 
+const BASE32_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function generateBase32Secret(length = 16) { const arr = new Uint8Array(length); crypto.getRandomValues(arr); return Array.from(arr, b => BASE32_CHARS[b % 32]).join(""); }
+function base32ToBytes(base32) {
+  const clean = String(base32 || "").toUpperCase().replace(/[^A-Z2-7]/g, ""); let bits = "";
+  for (const c of clean) bits += BASE32_CHARS.indexOf(c).toString(2).padStart(5, "0");
+  const bytes = []; for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  return new Uint8Array(bytes);
+}
+async function computeTOTP(secret, windowOffset = 0) {
+  const keyBytes = base32ToBytes(secret);
+  if (!keyBytes.length) return "------";
+  const buf = new ArrayBuffer(8); new DataView(buf).setUint32(4, Math.floor(Date.now() / 30000) + windowOffset, false);
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, buf)); const off = sig[sig.length - 1] & 0x0f;
+  return ((((sig[off] & 0x7f) << 24) | ((sig[off + 1] & 0xff) << 16) | ((sig[off + 2] & 0xff) << 8) | (sig[off + 3] & 0xff)) % 1000000).toString().padStart(6, "0");
+}
+async function verifyTOTP(secret, token) {
+  if (!/^\d{6}$/.test(token)) return false;
+  for (const w of [-1, 0, 1]) if ((await computeTOTP(secret, w)) === token) return true;
+  return false;
+}
+
+// Live Per-Entry 2FA Ticker
+async function refreshVisibleTotpCards(forceRecompute = false) {
+  if (!state.currentUser || state.isVaultLocked) return;
+  const boxes = document.querySelectorAll("[data-totp-item-id]");
+  if (!boxes.length) return;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const currentWindow = Math.floor(nowSec / 30);
+  const remaining = 30 - (nowSec % 30);
+  const pct = (remaining / 30) * 100;
+  const windowChanged = forceRecompute || currentWindow !== state.lastTotpWindow;
+  state.lastTotpWindow = currentWindow;
+
+  await Promise.all(Array.from(boxes).map(async (box) => {
+    const item = state.items[box.dataset.totpItemId];
+    if (!item || !item.totpSecret) return;
+    const codeEl = box.querySelector(".totp-code-display");
+    const timerEl = box.querySelector(".totp-secs-display");
+    const barEl = box.querySelector(".totp-progress-bar");
+
+    if (windowChanged || !box.dataset.copy) {
+      const code = await computeTOTP(item.totpSecret);
+      box.dataset.copy = code === "------" ? "" : code;
+      if (codeEl) codeEl.textContent = code === "------" ? "Invalid Key" : `${code.slice(0, 3)} ${code.slice(3)}`;
+    }
+    if (timerEl) timerEl.textContent = `${remaining}s`;
+    if (barEl) {
+      barEl.style.width = `${pct}%`;
+      barEl.className = `totp-progress-bar h-full rounded-full ${remaining <= 5 ? "bg-red-500" : "bg-saffron-500"}`;
+    }
+  }));
+}
+
+function startTotpTicker() {
+  if (state.totpTickerInterval) clearInterval(state.totpTickerInterval);
+  state.totpTickerInterval = setInterval(() => { refreshVisibleTotpCards(false); }, 1000);
+}
+function stopTotpTicker() {
+  if (state.totpTickerInterval) { clearInterval(state.totpTickerInterval); state.totpTickerInterval = null; }
+}
+
+function showToast(msg, type = "info") {
+  const el = document.createElement("div");
+  const colors = type === "error" ? "bg-red-950/95 border-red-700 text-red-200" : type === "success" ? "bg-obsidian-900/95 border-saffron-500 text-saffron-300" : "bg-obsidian-900/95 border-zinc-700 text-zinc-200";
+  el.className = `animate-toast px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl transition-all ${colors}`;
+  el.textContent = msg; document.getElementById("toast-container").appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+}
+
+// --- USER PROFILE & LAYOUT ---
 async function ensureUserProfileDoc(uid) {
   if (state.users[uid]) return state.users[uid];
   const profileRef = doc(state.db, "saffron_vault", state.ns, "users", uid);
@@ -760,6 +746,7 @@ function sortAccessibleItemsForUser(itemsList) {
 function getDaysRemaining(deletedAt) { return deletedAt ? Math.max(0, Math.ceil((THIRTY_DAYS_MS - (Date.now() - new Date(deletedAt).getTime())) / 86400000)) : 30; }
 function isWithin30Days(item) { return Boolean(item && item.deletedAt && (Date.now() - new Date(item.deletedAt).getTime()) <= THIRTY_DAYS_MS); }
 
+// --- DELTA LOGGING & CLOUD SYNC ---
 async function recordDelta(op, collectionName, docId, payload = null, meta = "") {
   const deltaEntry = { id: `d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, timestamp: new Date().toISOString(), actor: state.currentUser ? state.currentUser.userId : "system", op, collection: collectionName, docId, meta, payload };
   state.deltas.unshift(deltaEntry); if (state.deltas.length > 300) state.deltas.length = 300;
@@ -779,7 +766,6 @@ async function recordDelta(op, collectionName, docId, payload = null, meta = "")
   }
 }
 
-// --- FIREBASE INITIALIZATION & SCOPED LISTENERS ---
 function getEffectiveFirebaseConfig() {
   const saved = safeLocalGet(STORAGE_KEYS.CLOUD_CFG, null);
   if (saved && saved.apiKey && saved.projectId) return saved;
@@ -851,7 +837,7 @@ async function startFirestoreListeners() {
       if (ownRes.status === "fulfilled") ownRes.value.forEach(d => { rawItems[d.id] = d.data(); });
       else throw ownRes.reason;
       for (const res of [allRes, specRes]) {
-        if (res.status === "fulfilled") res.value.forEach(d => { const data = d.data(); if (!data.deletedAt && !isShareExpired(data)) rawItems[d.id] = data; });
+        if (res.status === "fulfilled") res.value.forEach(d => { const data = d.data(); if (!data.deletedAt) rawItems[d.id] = data; });
         else partialShareDeferred = true;
       }
     }
@@ -867,7 +853,7 @@ async function startFirestoreListeners() {
       isAdminSession ? "Cloud Sync (Admin)" : "Cloud Sync (User)",
       isAdminSession
         ? `Status: <span class="text-emerald-400">Cloud Sync (Admin — Full Access)</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
-        : `Status: <span class="text-emerald-400">Cloud Sync (User — Scoped Access)</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Permissions: Read own &amp; active shared data; add/edit own entries only${partialShareDeferred ? "<br/><span class='text-amber-400'>Note: Check console for Firestore composite index link.</span>" : ""}<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
+        : `Status: <span class="text-emerald-400">Cloud Sync (User — Scoped Access)</span><br/>User: ${escapeHTML(state.auth.currentUser.email)}<br/>Permissions: Read own &amp; shared data; add/edit own entries only${partialShareDeferred ? "<br/><span class='text-amber-400'>Note: Check console for Firestore composite index link.</span>" : ""}<br/>Project: ${cfg?.projectId || "safronvault"} | Namespace: ${state.ns}`
     );
 
     const unsubUsers = isAdminSession
@@ -910,8 +896,8 @@ async function startFirestoreListeners() {
       state.unsubs.push(
         () => { if (mergeTimer) { clearTimeout(mergeTimer); mergeTimer = null; } },
         onSnapshot(query(itemsRef, where("ownerId", "==", myUid)), snap => { buckets.own = {}; snap.forEach(d => { buckets.own[d.id] = d.data(); }); scheduleMergedSync(); }, () => {}),
-        onSnapshot(query(itemsRef, where("deletedAt", "==", null), where("shareMode", "==", "all")), snap => { buckets.all = {}; snap.forEach(d => { const data = d.data(); if (!data.deletedAt && !isShareExpired(data)) buckets.all[d.id] = data; }); scheduleMergedSync(); }, () => {}),
-        onSnapshot(query(itemsRef, where("deletedAt", "==", null), where("shareMode", "==", "specific"), where("sharedWith", "array-contains", myUid)), snap => { buckets.spec = {}; snap.forEach(d => { const data = d.data(); if (!data.deletedAt && !isShareExpired(data)) buckets.spec[d.id] = data; }); scheduleMergedSync(); }, () => {})
+        onSnapshot(query(itemsRef, where("deletedAt", "==", null), where("shareMode", "==", "all")), snap => { buckets.all = {}; snap.forEach(d => { const data = d.data(); if (!data.deletedAt) buckets.all[d.id] = data; }); scheduleMergedSync(); }, () => {}),
+        onSnapshot(query(itemsRef, where("deletedAt", "==", null), where("shareMode", "==", "specific"), where("sharedWith", "array-contains", myUid)), snap => { buckets.spec = {}; snap.forEach(d => { const data = d.data(); if (!data.deletedAt) buckets.spec[d.id] = data; }); scheduleMergedSync(); }, () => {})
       );
     }
 
@@ -939,7 +925,7 @@ async function startFirestoreListeners() {
 
 function refreshAllViews() { if (state.isVaultLocked) return; renderVault(); renderTrash(); if (hasAdminPrivileges()) renderAdminPanel(); }
 
-// --- AUTHENTICATION FLOW ---
+// --- AUTH EVENTS ---
 document.getElementById("toggle-login-pass").addEventListener("click", () => {
   const inp = document.getElementById("login-password"), btn = document.getElementById("toggle-login-pass");
   inp.type = inp.type === "password" ? "text" : "password"; btn.textContent = inp.type === "password" ? "Show" : "Hide";
@@ -1017,21 +1003,34 @@ function applyRoleUI() {
 
 function setActiveFilter(nextFilter) {
   state.filterType = nextFilter;
-  document.getElementById("health-audit-bar").classList.toggle("hidden", nextFilter !== "health");
   document.querySelectorAll(".filter-btn").forEach(b => {
-    const hasBadge = b.dataset.filter === "shared" || b.dataset.filter === "health";
+    const hasPill = b.dataset.filter === "shared" || b.dataset.filter === "health";
     b.className = b.dataset.filter === state.filterType
-      ? `filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-saffron-500 text-black transition ${hasBadge ? "flex items-center gap-1.5" : ""}`
-      : `filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 transition ${hasBadge ? "flex items-center gap-1.5" : ""}`;
+      ? `filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold bg-saffron-500 text-black transition ${hasPill ? "flex items-center gap-1.5" : ""}`
+      : `filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 transition ${hasPill ? "flex items-center gap-1.5" : ""}`;
+  });
+  document.getElementById("health-audit-bar").classList.toggle("hidden", state.filterType !== "health");
+}
+
+function setHealthSubFilter(sub) {
+  state.healthSubFilter = sub;
+  document.querySelectorAll(".health-sub-btn").forEach(b => {
+    b.className = b.dataset.healthSub === sub
+      ? "health-sub-btn px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-500/20 text-red-300 border border-red-500/40 transition"
+      : "health-sub-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 transition";
   });
 }
 
+document.querySelectorAll(".health-sub-btn").forEach(btn => {
+  btn.addEventListener("click", () => { setHealthSubFilter(btn.dataset.healthSub); renderVault(); });
+});
+
 async function completeLogin(user) {
   state.currentUser = user; state.isVaultLocked = false; state.arrangeMode = false;
-  state.searchQuery = ""; state.activeTag = ""; state.healthSubFilter = "all"; state.breachedCounts = {};
+  state.searchQuery = ""; state.activeTag = ""; state.healthSubFilter = "all";
   state.adminUserFilter = "all"; state.adminStatusFilter = "all";
   document.getElementById("search-input").value = ""; document.getElementById("clear-search-btn").classList.add("hidden");
-  setActiveFilter("all"); updateArrangeButtonUI();
+  setActiveFilter("all"); setHealthSubFilter("all"); updateArrangeButtonUI(); syncPrivacyShieldUI();
   document.getElementById("auth-view").classList.add("hidden"); document.getElementById("app-view").classList.remove("hidden");
   applyRoleUI(); syncIdleSettingsUI(); startIdleWatcher(); startTotpTicker();
   await startFirestoreListeners(); switchTab("vault"); refreshAllViews(); renderSecurityTab();
@@ -1039,11 +1038,12 @@ async function completeLogin(user) {
 }
 
 document.getElementById("logout-btn").addEventListener("click", async () => {
-  stopIdleWatcher(); stopTotpTicker(); stopFirestoreListeners(); decryptionCache.clear();
+  stopIdleWatcher(); stopTotpTicker(); stopFirestoreListeners(); decryptionCache.clear(); hibpResults.clear();
   if (state.auth) { try { await signOut(state.auth); } catch {} }
   state.currentUser = null; state.pending2FAUser = null; state.vaultEncryptionSecret = null; state.isVaultLocked = false;
-  state.alertConfig = createEmptyAlertConfig(); state.arrangeMode = false; state.users = {}; state.items = {}; state.rawItems = {}; state.breachedCounts = {};
-  state.searchQuery = ""; state.activeTag = ""; state.filterType = "all"; state.adminUserFilter = "all"; state.adminStatusFilter = "all";
+  state.alertConfig = createEmptyAlertConfig(); state.arrangeMode = false; state.users = {}; state.items = {}; state.rawItems = {};
+  state.searchQuery = ""; state.filterType = "all"; state.activeTag = ""; state.healthSubFilter = "all";
+  state.adminUserFilter = "all"; state.adminStatusFilter = "all";
   safeLocalRemove(STORAGE_KEYS.USERS); safeLocalRemove(STORAGE_KEYS.ITEMS);
   document.getElementById("lock-screen-modal").classList.add("hidden");
   ["cfg-alert-email", "cfg-emailjs-service", "cfg-emailjs-template", "cfg-emailjs-pubkey", "search-input", "login-password", "totp-code-input"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
@@ -1088,20 +1088,32 @@ document.getElementById("toggle-arrange-btn").addEventListener("click", async ()
 });
 
 function getFilteredAccessibleVaultItems() {
-  if (!state.currentUser) return { accessible: [], visible: [], healthById: {}, hiddenByShield: 0 };
+  if (!state.currentUser) return { visible: [], hiddenByShield: 0, healthMap: new Map(), allTags: [], myCount: 0, sharedCount: 0, accessibleIds: new Set() };
   const me = state.currentUser.userId, q = state.searchQuery.toLowerCase();
   const activeItems = Object.values(state.items).filter(item => !item.deletedAt);
   const accessible = activeItems.filter(item => item.ownerId === me || isSharedWithUser(item, me));
-  const healthById = computePasswordHealthMap(accessible);
-  let hiddenByShield = 0;
 
-  const filtered = accessible.filter(item => {
-    if (state.privacyShield && item.isSensitive) { hiddenByShield++; return false; }
+  let hiddenByShield = 0;
+  const shieldSafe = accessible.filter(item => {
+    if (state.privacyShield && item.sensitive) { hiddenByShield++; return false; }
+    return true;
+  });
+
+  const healthMap = computePasswordHealthMap(shieldSafe, me);
+  const myCount = shieldSafe.filter(i => i.ownerId === me).length;
+  const sharedCount = shieldSafe.filter(i => isSharedWithUser(i, me)).length;
+  const accessibleIds = new Set(shieldSafe.map(i => i.id));
+
+  const tagCounts = new Map();
+  shieldSafe.forEach(item => getItemTags(item).forEach(t => tagCounts.set(t, (tagCounts.get(t) || 0) + 1)));
+  const allTags = Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+  const visible = sortAccessibleItemsForUser(shieldSafe.filter(item => {
     const isMine = item.ownerId === me, isShared = isSharedWithUser(item, me);
     if (state.filterType === "mine" && !isMine) return false;
     if (state.filterType === "shared" && !isShared) return false;
     if (state.filterType === "health") {
-      const h = healthById[item.id];
+      const h = healthMap.get(item.id);
       if (!h) return false;
       if (state.healthSubFilter === "weak" && !h.weak) return false;
       if (state.healthSubFilter === "reused" && !h.reused) return false;
@@ -1109,14 +1121,17 @@ function getFilteredAccessibleVaultItems() {
     } else if (!["all", "mine", "shared"].includes(state.filterType) && item.type !== state.filterType) {
       return false;
     }
-    if (state.activeTag && !getItemTagsArray(item).includes(state.activeTag)) return false;
+
+    if (state.activeTag && !getItemTags(item).includes(state.activeTag)) return false;
+
     if (!q) return true;
     const notesJoined = getItemNotesArray(item).map(n => `${n.label} ${n.text}`).join(" ");
-    const tagsJoined = getItemTagsArray(item).map(t => `#${t}`).join(" ");
-    return [item.title, item.website, item.username, item.address, item.coords, notesJoined, tagsJoined, item.ownerId].some(f => (f || "").toLowerCase().includes(q));
-  });
+    const tagsJoined = getItemTags(item).map(t => `#${t}`).join(" ");
+    return [item.title, item.website, item.username, item.address, item.coords, notesJoined, tagsJoined, item.ownerId]
+      .some(f => (f || "").toLowerCase().includes(q));
+  }));
 
-  return { accessible, visible: sortAccessibleItemsForUser(filtered), healthById, hiddenByShield };
+  return { visible, hiddenByShield, healthMap, allTags, myCount, sharedCount, accessibleIds };
 }
 
 function getCurrentlyVisibleVaultIds() {
@@ -1125,8 +1140,7 @@ function getCurrentlyVisibleVaultIds() {
 
 async function applyReorderedVisibleIds(newVisibleIds, updatedPinned = null) {
   const { order, pinned } = getUserCardLayout(), hiddenIds = order.filter(id => !newVisibleIds.includes(id));
-  await saveUserCardLayout([...newVisibleIds, ...hiddenIds], updatedPinned !== null ? updatedPinned : pinned, false);
-  renderVault();
+  await saveUserCardLayout([...newVisibleIds, ...hiddenIds], updatedPinned !== null ? updatedPinned : pinned, false); renderVault();
 }
 
 document.addEventListener("dragstart", (e) => { const card = e.target.closest(".vault-arrangeable-card"); if (!card || !state.arrangeMode) return; state.draggedCardId = card.dataset.cardId; card.classList.add("card-dragging"); if (e.dataTransfer) { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", state.draggedCardId); } });
@@ -1140,91 +1154,85 @@ document.addEventListener("drop", async (e) => {
   if (fromIdx > -1 && toIdx > -1) { const [moved] = visibleIds.splice(fromIdx, 1); visibleIds.splice(toIdx, 0, moved); await applyReorderedVisibleIds(visibleIds); }
 });
 
-// --- VAULT & TRASH RENDERING ---
-function renderActiveTagsBar(accessibleItems) {
-  const bar = document.getElementById("active-tags-bar");
-  const tagCounts = new Map();
-  accessibleItems.forEach(item => {
-    if (state.privacyShield && item.isSensitive) return;
-    getItemTagsArray(item).forEach(t => tagCounts.set(t, (tagCounts.get(t) || 0) + 1));
-  });
-  const tags = Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  if (!tags.length) {
-    if (state.activeTag) state.activeTag = "";
-    bar.classList.add("hidden");
-    bar.innerHTML = "";
-    return;
-  }
-  bar.classList.remove("hidden");
-  bar.innerHTML = `<span class="text-[10px] font-mono uppercase text-zinc-500 shrink-0 mr-1">Tags:</span>` +
-    (state.activeTag ? `<button type="button" data-tag-filter="" class="tag-filter-btn whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-mono bg-zinc-800 text-zinc-300 hover:text-white transition">All ×</button>` : "") +
-    tags.map(([t, cnt]) => {
-      const active = state.activeTag === t;
-      return `<button type="button" data-tag-filter="${escapeHTML(t)}" class="tag-filter-btn whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-mono transition ${active ? "bg-saffron-500 text-black font-semibold" : "bg-obsidian-950 border border-zinc-800 text-zinc-400 hover:border-saffron-500/60 hover:text-saffron-300"}">#${escapeHTML(t)} <span class="opacity-70">${cnt}</span></button>`;
-    }).join("");
-}
+// --- RENDERING ---
+function escapeHTML(str = "") { return String(str).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
 
 function renderVault() {
   if (!state.currentUser || state.isVaultLocked) return;
-  const me = state.currentUser.userId, grid = document.getElementById("vault-grid"), empty = document.getElementById("vault-empty");
-  const { accessible, visible, healthById, hiddenByShield } = getFilteredAccessibleVaultItems();
-
-  const myCount = accessible.filter(i => i.ownerId === me).length;
-  const sharedCount = accessible.filter(i => isSharedWithUser(i, me)).length;
+  const grid = document.getElementById("vault-grid"), empty = document.getElementById("vault-empty");
+  const { visible, hiddenByShield, healthMap, allTags, myCount, sharedCount, accessibleIds } = getFilteredAccessibleVaultItems();
   const { pinned } = getUserCardLayout();
-  const accessibleIds = new Set(accessible.map(i => i.id));
+
+  const shieldBanner = document.getElementById("privacy-shield-banner");
+  shieldBanner.classList.toggle("hidden", !state.privacyShield);
+  document.getElementById("shield-hidden-count").textContent = hiddenByShield;
 
   document.getElementById("shared-count-pill").textContent = sharedCount;
-  document.getElementById("health-count-pill").textContent = Object.keys(healthById).length;
-  document.getElementById("stat-total-accessible").textContent = accessible.length;
+  document.getElementById("health-count-pill").textContent = healthMap.size;
+  document.getElementById("stat-total-accessible").textContent = myCount + sharedCount;
   document.getElementById("stat-my-entries").textContent = myCount;
   document.getElementById("stat-shared-entries").textContent = sharedCount;
   document.getElementById("stat-pinned-entries").textContent = pinned.filter(id => accessibleIds.has(id)).length;
 
-  syncPrivacyShieldUI(hiddenByShield);
-  renderActiveTagsBar(accessible);
+  const tagsBar = document.getElementById("active-tags-bar");
+  if (allTags.length) {
+    tagsBar.classList.remove("hidden");
+    tagsBar.innerHTML =
+      `<span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold shrink-0 mr-1">Tags:</span>` +
+      (state.activeTag ? `<button type="button" data-tag-filter="" class="tag-filter-btn whitespace-nowrap px-2 py-0.5 rounded-full text-[11px] font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition">&times; Clear</button>` : "") +
+      allTags.map(([tag, cnt]) => {
+        const active = state.activeTag === tag;
+        return `<button type="button" data-tag-filter="${escapeHTML(tag)}" class="tag-filter-btn whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-mono transition ${active ? "bg-saffron-500 text-black font-semibold" : "bg-obsidian-950 hover:border-saffron-500/50 text-zinc-300 border border-zinc-800"}">#${escapeHTML(tag)} <span class="${active ? "text-black/70" : "text-zinc-500"}">${cnt}</span></button>`;
+      }).join("");
+  } else {
+    tagsBar.classList.add("hidden");
+    tagsBar.innerHTML = "";
+  }
 
   if (!visible.length) {
     grid.innerHTML = "";
     const isFiltering = Boolean(state.searchQuery || state.filterType !== "all" || state.activeTag);
     document.getElementById("vault-empty-title").textContent = state.filterType === "health"
       ? "No password health issues found"
-      : isFiltering ? "No entries match your filter" : "Your vault is empty";
+      : (isFiltering ? "No entries match your filter" : "Your vault is empty");
     document.getElementById("vault-empty-desc").textContent = state.filterType === "health"
-      ? "Your passwords look healthy. Run Scan Breaches (HIBP) to verify against public data breaches."
-      : isFiltering ? "Try clearing your search, tags, or switching back to All Accessible." : "Click below to save passwords, 2FA codes, locations, Drive images, notes, or text.";
+      ? "Great job! Click 'Scan Breaches (HIBP)' to run a zero-knowledge breach check."
+      : (isFiltering ? "Try clearing your search, #tag, or switching back to All Accessible." : "Click below to save passwords, 2FA codes, locations, Drive images, notes, or text.");
     const cta = document.getElementById("empty-cta-btn");
     cta.textContent = isFiltering ? "Reset Filters" : "+ Create First Entry";
     cta.dataset.mode = isFiltering ? "reset" : "add";
     empty.classList.remove("hidden");
     return;
   }
+
   empty.classList.add("hidden");
-  grid.innerHTML = visible.map((item, idx) => buildItemCardHTML(item, false, idx, visible.length, healthById[item.id] || null)).join("");
-  refreshLiveTotpRows();
+  grid.innerHTML = visible.map((item, idx) => buildItemCardHTML(item, false, idx, visible.length, healthMap.get(item.id) || null)).join("");
+  refreshVisibleTotpCards(true);
 }
 
 document.getElementById("empty-cta-btn").addEventListener("click", (e) => {
   if (e.currentTarget.dataset.mode === "reset") {
     searchInputEl.value = ""; state.searchQuery = ""; state.activeTag = "";
-    clearSearchBtn.classList.add("hidden"); setActiveFilter("all"); renderVault();
+    clearSearchBtn.classList.add("hidden"); setActiveFilter("all"); setHealthSubFilter("all"); renderVault();
   } else openEntryModal(null);
 });
 
 function renderTrash() {
   if (!state.currentUser || state.isVaultLocked) return;
   const anyAdmin = hasAdminPrivileges(), grid = document.getElementById("trash-grid"), empty = document.getElementById("trash-empty");
-  const trashed = Object.values(state.items).filter(i => Boolean(i.deletedAt) && (anyAdmin ? true : (i.ownerId === state.currentUser.userId && isWithin30Days(i)))).sort((a, b) => (b.deletedAt || "").localeCompare(a.deletedAt || ""));
+  const trashed = Object.values(state.items)
+    .filter(i => Boolean(i.deletedAt) && (anyAdmin ? true : (i.ownerId === state.currentUser.userId && isWithin30Days(i))))
+    .filter(i => !(state.privacyShield && i.sensitive))
+    .sort((a, b) => (b.deletedAt || "").localeCompare(a.deletedAt || ""));
   document.getElementById("trash-count-pill").textContent = trashed.length;
   if (!trashed.length) { grid.innerHTML = ""; empty.classList.remove("hidden"); return; }
   empty.classList.add("hidden");
   grid.innerHTML = trashed.map(item => buildItemCardHTML(item, anyAdmin)).join("");
+  refreshVisibleTotpCards(true);
 }
 
 function buildItemCardHTML(item, isAdminInspector = false, cardIdx = -1, totalVisible = 0, healthInfo = null) {
-  const me = state.currentUser ? state.currentUser.userId : "";
-  const isOwner = item.ownerId === me, anyAdmin = hasAdminPrivileges(), isTrashed = Boolean(item.deletedAt);
-  const daysLeft = getDaysRemaining(item.deletedAt), canUserRestore = isTrashed && isWithin30Days(item);
+  const me = state.currentUser ? state.currentUser.userId : "", isOwner = item.ownerId === me, anyAdmin = hasAdminPrivileges(), isTrashed = Boolean(item.deletedAt), daysLeft = getDaysRemaining(item.deletedAt), canUserRestore = isTrashed && isWithin30Days(item);
   const showArrange = !isAdminInspector && !isTrashed && state.arrangeMode;
   const { pinned } = getUserCardLayout();
   const isPinned = !isAdminInspector && !isTrashed && pinned.includes(item.id);
@@ -1238,30 +1246,31 @@ function buildItemCardHTML(item, isAdminInspector = false, cardIdx = -1, totalVi
     text: `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-400">TEXT</span>`
   };
 
+  const expMs = getShareExpiryMs(item);
+  const expText = expMs ? formatShareExpiryShort(expMs) : "";
   const expiredShare = isShareExpired(item);
-  const expiryTag = item.shareExpiresAt ? ` · ${formatExpiryRemaining(item.shareExpiresAt)}` : "";
+
   let shareBadge = "";
   if (!isOwner && !isAdminInspector) {
-    shareBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-saffron-500/20 text-saffron-300 border border-saffron-500/30">Shared by @${escapeHTML(item.ownerId)}${escapeHTML(expiryTag)}</span>`;
+    shareBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-saffron-500/20 text-saffron-300 border border-saffron-500/30">Shared by @${escapeHTML(item.ownerId)}${expText ? ` • ${expText}` : ""}</span>`;
   } else if (isOwner && (item.shareMode === "all" || (item.shareMode === "specific" && Array.isArray(item.sharedWith) && item.sharedWith.length))) {
-    const label = item.shareMode === "all" ? "Shared: All" : `Shared (${item.sharedWith.length})`;
+    const baseLabel = item.shareMode === "all" ? "Shared: All" : `Shared (${item.sharedWith.length})`;
+    const titleAttr = item.shareMode === "specific" ? ` title="Shared with: ${escapeHTML(item.sharedWith.join(", "))}"` : "";
     shareBadge = expiredShare
-      ? `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-zinc-800 text-zinc-400 line-through" title="Share expired">Share Expired</span>`
-      : `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-300" title="${item.shareMode === "specific" ? `Shared with: ${escapeHTML(item.sharedWith.join(", "))}` : "Shared with all users"}">${label}${escapeHTML(expiryTag)}</span>`;
+      ? `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700"${titleAttr}>Share Expired</span>`
+      : `<span class="px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-300"${titleAttr}>${baseLabel}${expText ? ` • ${expText}` : ""}</span>`;
   }
 
-  const sensitiveBadge = item.isSensitive ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30" title="Hidden when Privacy Shield is active">Shielded</span>` : "";
+  const sensitiveBadge = item.sensitive ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30" title="Sensitive — hidden when Privacy Shield is active">Shield</span>` : "";
   const ownerBadge = isAdminInspector ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono bg-zinc-800 text-zinc-300">@${escapeHTML(item.ownerId)}</span>` : "";
   const trashBadge = isTrashed ? `<span class="px-2 py-0.5 rounded text-[10px] font-semibold ${daysLeft > 0 ? "bg-amber-500/20 text-amber-300" : "bg-red-500/20 text-red-300"}">${daysLeft > 0 ? `${daysLeft}d left` : "Expired"}</span>` : "";
 
-  let healthBadges = "";
-  if (healthInfo && !isTrashed) {
-    const pills = [];
-    if (healthInfo.breached) pills.push(`<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-red-600/25 text-red-300 border border-red-500/40">BREACHED (${healthInfo.breachCount.toLocaleString()}x)</span>`);
-    if (healthInfo.weak) pills.push(`<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">WEAK</span>`);
-    if (healthInfo.reused) pills.push(`<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-orange-500/20 text-orange-300 border border-orange-500/30">REUSED</span>`);
-    if (pills.length) healthBadges = `<div class="flex flex-wrap gap-1">${pills.join("")}</div>`;
-  }
+  const healthBadges = healthInfo ? `
+    <div class="flex flex-wrap items-center gap-1">
+      ${healthInfo.breached ? `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-red-500/20 text-red-300 border border-red-500/40">Breached (${healthInfo.breachCount.toLocaleString()})</span>` : ""}
+      ${healthInfo.weak ? `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">Weak Password</span>` : ""}
+      ${healthInfo.reused ? `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-orange-500/20 text-orange-300 border border-orange-500/30">Reused</span>` : ""}
+    </div>` : "";
 
   const arrangeBar = showArrange ? `
     <div class="flex items-center justify-between bg-obsidian-950 border border-saffron-500/35 rounded-xl px-2.5 py-1.5 text-[11px]">
@@ -1276,12 +1285,11 @@ function buildItemCardHTML(item, isAdminInspector = false, cardIdx = -1, totalVi
   let bodyBlock = "";
   if (item.type === "credential") {
     const siteHref = item.website ? (item.website.startsWith("http") ? item.website : "https://" + item.website) : "";
-    const totpClean = cleanBase32Secret(item.totpSecret || "");
     bodyBlock = `<div class="space-y-1.5 text-xs">
       ${item.website ? `<div data-copy="${escapeHTML(item.website)}" title="Tap to copy website" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">Site:</span><div class="flex items-center gap-2 min-w-0"><span class="text-saffron-400 truncate">${escapeHTML(item.website)}</span><a href="${escapeHTML(siteHref)}" target="_blank" rel="noopener" class="no-copy shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Open</a></div></div>` : ""}
       ${item.username ? `<div data-copy="${escapeHTML(item.username)}" title="Tap to copy ID" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">ID:</span><span class="font-mono text-zinc-200 truncate min-w-0">${escapeHTML(item.username)}</span></div>` : ""}
       ${item.password ? `<div data-copy="${escapeHTML(item.password)}" title="Tap to copy password" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">Pass:</span><div class="flex items-center gap-2 shrink-0"><span class="font-mono text-zinc-200 pass-mask" data-real="${escapeHTML(item.password)}">••••••••</span><button type="button" class="reveal-btn no-copy text-[10px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Show</button></div></div>` : ""}
-      ${totpClean && !isTrashed ? `<div data-copy="" data-totp-secret="${escapeHTML(totpClean)}" title="Tap to copy live 6-digit 2FA code" class="live-totp-row ${tapClass} bg-obsidian-950 border border-saffron-500/30 rounded-xl px-2.5 py-2 space-y-1.5"><div class="flex items-center justify-between gap-2"><span class="text-zinc-500 shrink-0">2FA:</span><div class="flex items-center gap-2"><span class="totp-code-value font-mono font-bold tracking-wider text-sm text-saffron-400">--- ---</span><span class="totp-sec-left text-[10px] font-mono text-zinc-400">30s</span></div></div><div class="h-1 w-full bg-zinc-800 rounded-full overflow-hidden"><div class="totp-progress-bar h-full bg-saffron-500" style="width:100%"></div></div></div>` : ""}
+      ${item.totpSecret ? `<div data-totp-item-id="${escapeHTML(item.id)}" data-copy="" title="Tap to copy 6-digit 2FA code" class="${tapClass} bg-obsidian-950 border border-saffron-500/30 rounded-xl px-2.5 py-2 space-y-1.5"><div class="flex items-center justify-between gap-2"><span class="text-zinc-500 shrink-0">2FA:</span><div class="flex items-center gap-2"><span class="totp-code-display font-mono font-semibold text-sm tracking-widest text-saffron-400">--- ---</span><span class="totp-secs-display font-mono text-[10px] text-zinc-400 w-6 text-right">30s</span></div></div><div class="h-1 w-full rounded-full bg-zinc-800 overflow-hidden"><div class="totp-progress-bar h-full rounded-full bg-saffron-500" style="width:100%"></div></div></div>` : ""}
     </div>`;
   } else if (item.type === "location") {
     const mapsHref = buildGoogleMapsURL(item.address, item.coords);
@@ -1301,18 +1309,15 @@ function buildItemCardHTML(item, isAdminInspector = false, cardIdx = -1, totalVi
   const notesArr = getItemNotesArray(item);
   const notesBlock = notesArr.length ? `<div class="space-y-1.5 pt-0.5">${notesArr.map(n => `<div class="flex items-start gap-2"><span data-copy="${escapeHTML(n.label)}" title="Tap to copy label" class="${tapClass} text-[11px] font-mono font-semibold text-saffron-400 shrink-0 max-w-[96px] truncate pt-1.5 px-1 rounded-lg">${escapeHTML(n.label)}</span><div data-copy="${escapeHTML(n.text)}" title="Tap to copy note" class="${tapClass} flex-1 min-w-0 bg-obsidian-950/90 border border-zinc-800/80 rounded-2xl px-3 py-1.5 text-[11px] text-zinc-300 leading-relaxed whitespace-pre-wrap break-words max-h-16 overflow-y-auto">${escapeHTML(n.text)}</div></div>`).join("")}</div>` : "";
 
-  const tagsArr = getItemTagsArray(item);
-  const tagsBlock = tagsArr.length ? `<div class="flex flex-wrap gap-1 pt-0.5">${tagsArr.map(t => `<button type="button" data-tag-filter="${escapeHTML(t)}" class="tag-filter-btn no-copy px-2 py-0.5 rounded-full text-[10px] font-mono bg-zinc-900 hover:bg-saffron-500/20 text-zinc-400 hover:text-saffron-300 border border-zinc-800 transition">#${escapeHTML(t)}</button>`).join("")}</div>` : "";
+  const tags = getItemTags(item);
+  const tagsBlock = tags.length ? `<div class="flex flex-wrap items-center gap-1 pt-0.5">${tags.map(t => `<button type="button" data-tag-filter="${escapeHTML(t)}" class="tag-filter-btn no-copy px-2 py-0.5 rounded-full text-[10px] font-mono bg-zinc-900 hover:bg-saffron-500/20 text-zinc-400 hover:text-saffron-300 border border-zinc-800 transition">#${escapeHTML(t)}</button>`).join("")}</div>` : "";
 
   const canEdit = !item._lockedByOtherKey && (isOwner || isAdminInspector);
   const actionButtons = !isOwner && !isAdminInspector ? `<span class="text-zinc-500 italic">Shared View</span>`
     : !isTrashed ? `${canEdit ? `<button type="button" data-edit-id="${escapeHTML(item.id)}" class="edit-entry-btn no-copy px-1.5 py-0.5 rounded hover:bg-zinc-800 text-zinc-300 hover:text-saffron-400 font-medium transition">Edit</button>` : `<span class="text-zinc-500 italic">Locked (E2EE)</span>`}<button type="button" data-soft-del-id="${escapeHTML(item.id)}" class="soft-del-btn no-copy px-1.5 py-0.5 rounded hover:bg-amber-950/50 text-amber-400 hover:text-amber-300 font-medium transition">Trash</button>${anyAdmin ? `<button type="button" data-perm-del-id="${escapeHTML(item.id)}" class="perm-del-btn no-copy px-1.5 py-0.5 rounded hover:bg-red-950/60 text-red-400 hover:text-red-300 font-semibold transition">Purge</button>` : ""}`
     : `${(canUserRestore || anyAdmin) ? `<button type="button" data-restore-id="${escapeHTML(item.id)}" class="restore-entry-btn no-copy px-1.5 py-0.5 rounded hover:bg-emerald-950/60 text-emerald-400 hover:text-emerald-300 font-semibold transition">Restore</button>` : ""}${anyAdmin ? `<button type="button" data-perm-del-id="${escapeHTML(item.id)}" class="perm-del-btn no-copy px-1.5 py-0.5 rounded hover:bg-red-950/60 text-red-400 hover:text-red-300 font-semibold transition">Delete Forever</button>` : `<span class="text-zinc-500 italic">30d Trash</span>`}`;
 
-  const borderStyle = isTrashed ? "border-amber-900/50"
-    : healthInfo?.breached ? "border-red-700/70"
-    : showArrange ? "border-saffron-500/45 cursor-grab select-none"
-    : (!isOwner && !isAdminInspector ? "border-saffron-500/25" : "border-zinc-800 hover:border-zinc-700");
+  const borderStyle = isTrashed ? "border-amber-900/50" : showArrange ? "border-saffron-500/45 cursor-grab select-none" : (!isOwner && !isAdminInspector ? "border-saffron-500/25" : "border-zinc-800 hover:border-zinc-700");
 
   return `<div data-card-id="${escapeHTML(item.id)}" draggable="${showArrange}" class="${!isAdminInspector && !isTrashed ? "vault-arrangeable-card" : ""} card-surface border ${borderStyle} rounded-2xl p-4 flex flex-col justify-between gap-3 transition">
     <div class="space-y-2.5 min-w-0">${arrangeBar}<div class="flex items-start justify-between gap-2"><h4 data-copy="${escapeHTML(item.title)}" title="Tap to copy title" class="${tapClass} min-w-0 flex-1 rounded-lg px-1 -mx-1 font-semibold text-sm text-white leading-snug break-words flex items-center gap-1.5">${isPinned ? `<span class="text-saffron-400 text-xs shrink-0">★</span>` : ""}<span class="min-w-0 break-words">${escapeHTML(item.title)}</span></h4><div class="flex flex-wrap items-center justify-end gap-1 shrink-0">${ownerBadge}${sensitiveBadge}${shareBadge}${trashBadge}${typeMap[item.type] || typeMap.text}</div></div>${healthBadges}${bodyBlock}${notesBlock}${tagsBlock}</div>
@@ -1320,7 +1325,7 @@ function buildItemCardHTML(item, isAdminInspector = false, cardIdx = -1, totalVi
   </div>`;
 }
 
-// --- GLOBAL INTERACTION & SHORTCUTS ---
+// --- GLOBAL EVENT LISTENERS ---
 document.addEventListener("error", (e) => {
   const img = e.target.closest?.(".vault-thumb");
   if (!img) return;
@@ -1430,6 +1435,7 @@ document.addEventListener("click", async (e) => {
   }
 });
 
+// --- TRASH BULK ACTIONS ---
 document.getElementById("admin-empty-trash-btn").addEventListener("click", async () => {
   if (!hasAdminPrivileges()) return;
   const allTrashed = Object.values(state.items).filter(i => Boolean(i.deletedAt));
@@ -1450,12 +1456,13 @@ document.getElementById("admin-purge-expired-btn").addEventListener("click", asy
   safeLocalSet(STORAGE_KEYS.ITEMS, state.items); refreshAllViews(); showToast(`Purged ${expired.length} expired record(s).`, "success");
 });
 
+// --- FILTERS & SEARCH ---
 document.querySelectorAll(".filter-btn").forEach(btn => btn.addEventListener("click", () => { setActiveFilter(btn.dataset.filter); renderVault(); }));
 const searchInputEl = document.getElementById("search-input"), clearSearchBtn = document.getElementById("clear-search-btn");
 searchInputEl.addEventListener("input", (e) => { state.searchQuery = e.target.value; clearSearchBtn.classList.toggle("hidden", !state.searchQuery); renderVault(); });
 clearSearchBtn.addEventListener("click", () => { searchInputEl.value = ""; state.searchQuery = ""; clearSearchBtn.classList.add("hidden"); renderVault(); searchInputEl.focus(); });
 
-// --- ENTRY MODAL (NOTES, TAGS, 2FA SECRET, EXPIRING SHARES) ---
+// --- ENTRY MODAL (NOTES, TAGS, 2FA, EXPIRING SHARES) ---
 const notesListContainer = document.getElementById("notes-list-container");
 function renderNoteInputs(notesArray = [{ label: "#1", text: "" }]) {
   const list = notesArray.length ? notesArray : [{ label: "#1", text: "" }];
@@ -1464,21 +1471,22 @@ function renderNoteInputs(notesArray = [{ label: "#1", text: "" }]) {
     return `<div class="note-row flex items-center gap-2"><input type="text" value="${escapeHTML(lbl)}" placeholder="#${idx + 1}" class="entry-note-label-input w-24 shrink-0 bg-obsidian-950/80 border border-zinc-800/80 hover:border-zinc-700 focus:border-saffron-500 rounded-xl px-2 py-1.5 text-[11px] font-mono font-semibold text-saffron-400 focus:outline-none transition" /><textarea rows="1" placeholder="Write note..." class="entry-note-textarea flex-1 min-w-0 bg-obsidian-950 border border-zinc-800 rounded-2xl px-3 py-1.5 text-xs text-white leading-snug focus:outline-none focus:border-saffron-500 resize-y min-h-[34px]">${escapeHTML(txt)}</textarea>${list.length > 1 ? `<button type="button" class="remove-note-row-btn shrink-0 w-6 h-6 rounded-full bg-zinc-900 hover:bg-red-950/60 border border-zinc-800 text-zinc-400 hover:text-red-300 text-xs flex items-center justify-center">&times;</button>` : ""}</div>`;
   }).join("");
 }
-function getCurrentModalNotes() {
-  return Array.from(notesListContainer.querySelectorAll(".note-row")).map((row, idx) => ({ label: row.querySelector(".entry-note-label-input")?.value.trim() || `#${idx + 1}`, text: row.querySelector(".entry-note-textarea")?.value || "" }));
-}
+function getCurrentModalNotes() { return Array.from(notesListContainer.querySelectorAll(".note-row")).map((row, idx) => ({ label: row.querySelector(".entry-note-label-input")?.value.trim() || `#${idx + 1}`, text: row.querySelector(".entry-note-textarea")?.value || "" })); }
 document.getElementById("add-note-field-btn").addEventListener("click", () => { const cur = getCurrentModalNotes(); cur.push({ label: `#${cur.length + 1}`, text: "" }); renderNoteInputs(cur); const t = notesListContainer.querySelectorAll(".entry-note-textarea"); if (t.length) t[t.length - 1].focus(); });
 notesListContainer.addEventListener("click", (e) => { const rem = e.target.closest(".remove-note-row-btn"); if (!rem) return; const idx = Array.from(notesListContainer.querySelectorAll(".note-row")).indexOf(rem.closest(".note-row")); const cur = getCurrentModalNotes(); if (idx > -1) cur.splice(idx, 1); renderNoteInputs(cur); });
 
-document.querySelectorAll(".quick-tag-btn").forEach(btn => btn.addEventListener("click", () => {
-  const inp = document.getElementById("entry-tags");
-  const tags = parseTagsInput(inp.value);
-  const next = btn.dataset.quickTag;
-  if (next && !tags.includes(next)) tags.push(next);
-  inp.value = tags.join(", ");
-}));
+document.querySelectorAll(".quick-tag-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const inp = document.getElementById("entry-tags");
+    const cur = parseTagsInput(inp.value);
+    const t = btn.dataset.quickTag;
+    if (t && !cur.includes(t)) cur.push(t);
+    inp.value = cur.join(", ");
+  });
+});
 
 const entryModal = document.getElementById("entry-modal"), entryTypeEl = document.getElementById("entry-type"), shareModeEl = document.getElementById("entry-share-mode"), shareExpiryEl = document.getElementById("entry-share-expiry"), imageUrlInputEl = document.getElementById("entry-image-url"), entryPasswordInputEl = document.getElementById("entry-password"), toggleEntryPassBtn = document.getElementById("toggle-entry-pass-btn");
+let editingExistingShareExpiry = null;
 
 entryPasswordInputEl.addEventListener("input", () => updatePasswordStrengthUI(entryPasswordInputEl.value));
 toggleEntryPassBtn.addEventListener("click", () => { const h = entryPasswordInputEl.type === "password"; entryPasswordInputEl.type = h ? "text" : "password"; toggleEntryPassBtn.textContent = h ? "Hide" : "Show"; });
@@ -1492,9 +1500,32 @@ entryTypeEl.addEventListener("change", () => {
 });
 imageUrlInputEl.addEventListener("input", () => { const res = resolveImagePreviewURL(imageUrlInputEl.value), box = document.getElementById("image-preview-box"); if (res) { document.getElementById("entry-image-preview").src = res; box.classList.remove("hidden"); } else box.classList.add("hidden"); });
 shareModeEl.addEventListener("change", () => {
-  document.getElementById("specific-users-picker").classList.toggle("hidden", shareModeEl.value !== "specific");
-  document.getElementById("share-expiry-wrapper").classList.toggle("hidden", shareModeEl.value === "private");
+  const mode = shareModeEl.value;
+  document.getElementById("specific-users-picker").classList.toggle("hidden", mode !== "specific");
+  document.getElementById("share-expiry-wrapper").classList.toggle("hidden", mode === "private");
 });
+
+function syncShareExpiryOptions(existingExpMs = null) {
+  editingExistingShareExpiry = existingExpMs && existingExpMs > Date.now() ? existingExpMs : null;
+  const keepOpt = shareExpiryEl.querySelector('option[value="keep"]');
+  if (keepOpt) keepOpt.remove();
+  if (editingExistingShareExpiry) {
+    const opt = document.createElement("option");
+    opt.value = "keep";
+    opt.textContent = `Keep Current (${formatShareExpiryShort(editingExistingShareExpiry)} left)`;
+    shareExpiryEl.prepend(opt);
+    shareExpiryEl.value = "keep";
+  } else {
+    shareExpiryEl.value = "none";
+  }
+}
+
+function resolveSelectedShareExpiry(mode, choice) {
+  if (mode === "private" || choice === "none") return null;
+  if (choice === "keep") return editingExistingShareExpiry;
+  const durations = { "1h": 3600000, "24h": 86400000, "7d": 7 * 86400000 };
+  return durations[choice] ? Date.now() + durations[choice] : null;
+}
 
 function updateShareSelectedCount() { const el = document.getElementById("share-selected-count"); if (el) el.textContent = `${document.querySelectorAll(".share-user-checkbox:checked").length} selected`; }
 function populateShareUsersCheckboxes(ownerId, selectedUserIds = []) {
@@ -1515,25 +1546,6 @@ document.getElementById("specific-users-list").addEventListener("change", update
 document.getElementById("add-manual-share-user-btn").addEventListener("click", addManualShareUser);
 document.getElementById("manual-share-userid-input").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addManualShareUser(); } });
 
-function populateShareExpiryOptions(existingExpiresAt = null) {
-  const hasFuture = Boolean(existingExpiresAt && new Date(existingExpiresAt).getTime() > Date.now());
-  shareExpiryEl.innerHTML =
-    (hasFuture ? `<option value="keep">Keep Current (${escapeHTML(formatExpiryRemaining(existingExpiresAt))})</option>` : "") +
-    `<option value="none">No Expiry</option>
-     <option value="1h">Expires in 1 Hour</option>
-     <option value="24h">Expires in 24 Hours</option>
-     <option value="7d">Expires in 7 Days</option>`;
-  shareExpiryEl.value = hasFuture ? "keep" : "none";
-}
-
-function computeShareExpiresAt(choice, existingExpiresAt = null) {
-  if (choice === "keep") return existingExpiresAt || null;
-  if (choice === "1h") return new Date(Date.now() + 3600000).toISOString();
-  if (choice === "24h") return new Date(Date.now() + 86400000).toISOString();
-  if (choice === "7d") return new Date(Date.now() + 7 * 86400000).toISOString();
-  return null;
-}
-
 function openEntryModal(item = null) {
   const ownerId = item ? item.ownerId : state.currentUser.userId;
   document.getElementById("entry-modal-title").textContent = item ? "Edit Vault Entry" : "New Vault Entry";
@@ -1548,11 +1560,10 @@ function openEntryModal(item = null) {
   imageUrlInputEl.value = item ? (item.imageUrl || "") : ""; imageUrlInputEl.dispatchEvent(new Event("input"));
   const existingNotes = item ? getItemNotesArray(item) : [{ label: "#1", text: "" }];
   renderNoteInputs(existingNotes.length ? existingNotes : [{ label: "#1", text: "" }]);
-  document.getElementById("entry-tags").value = item ? getItemTagsArray(item).join(", ") : "";
-  document.getElementById("entry-sensitive").checked = Boolean(item?.isSensitive);
-  shareModeEl.value = item && item.shareMode ? item.shareMode : "private";
-  populateShareExpiryOptions(item?.shareExpiresAt || null);
-  shareModeEl.dispatchEvent(new Event("change"));
+  document.getElementById("entry-tags").value = item ? getItemTags(item).join(", ") : "";
+  document.getElementById("entry-sensitive").checked = Boolean(item && item.sensitive);
+  shareModeEl.value = item && item.shareMode ? item.shareMode : "private"; shareModeEl.dispatchEvent(new Event("change"));
+  syncShareExpiryOptions(item ? getShareExpiryMs(item) : null);
   document.getElementById("manual-share-userid-input").value = "";
   populateShareUsersCheckboxes(ownerId, item && Array.isArray(item.sharedWith) ? item.sharedWith : []);
   entryModal.classList.remove("hidden"); setTimeout(() => document.getElementById("entry-title").focus(), 40);
@@ -1572,14 +1583,11 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
   const existingId = document.getElementById("entry-id").value, isEdit = Boolean(existingId);
   const id = existingId || `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, now = new Date().toISOString(), t = entryTypeEl.value, shareMode = shareModeEl.value;
   const sharedWith = shareMode === "specific" ? Array.from(document.querySelectorAll(".share-user-checkbox:checked")).map(cb => cb.value) : [];
-  const rawTotp = t === "credential" ? cleanBase32Secret(document.getElementById("entry-totp-secret").value) : "";
-  if (t === "credential" && document.getElementById("entry-totp-secret").value.trim() && !base32ToBytes(rawTotp).length) {
-    showToast("Invalid Base32 2FA secret key.", "error"); return;
-  }
+  const shareExpiresAt = resolveSelectedShareExpiry(shareMode, shareExpiryEl.value);
   const cleanedNotes = getCurrentModalNotes().map((n, idx) => ({ label: (n.label || `#${idx + 1}`).trim(), text: (n.text || "").trim() })).filter(n => n.text.length > 0);
   if ((t === "note" || t === "text") && !cleanedNotes.length) { showToast("Please enter at least one note/text block.", "error"); return; }
 
-  const shareExpiresAt = shareMode === "private" ? null : computeShareExpiresAt(shareExpiryEl.value, isEdit ? state.items[id]?.shareExpiresAt : null);
+  const rawTotp = t === "credential" ? document.getElementById("entry-totp-secret").value.trim().replace(/\s+/g, "").toUpperCase() : "";
   const plainRecord = {
     id, ownerId: document.getElementById("entry-owner").value || state.currentUser.userId, type: t,
     title: document.getElementById("entry-title").value.trim(),
@@ -1592,16 +1600,16 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     imageUrl: t === "image" ? imageUrlInputEl.value.trim() : "",
     notesList: cleanedNotes, notes: cleanedNotes.map(n => `${n.label}: ${n.text}`).join("\n\n"),
     tags: parseTagsInput(document.getElementById("entry-tags").value),
-    isSensitive: Boolean(document.getElementById("entry-sensitive").checked),
+    sensitive: document.getElementById("entry-sensitive").checked,
     shareMode, sharedWith, shareExpiresAt,
     deletedAt: isEdit && state.items[id] ? (state.items[id].deletedAt || null) : null,
     createdAt: isEdit && state.items[id] ? state.items[id].createdAt : now, updatedAt: now
   };
-  delete state.breachedCounts[id];
   const encRecord = await encodeVaultRecordForStorage(plainRecord);
   state.items[id] = plainRecord; state.rawItems[id] = encRecord; safeLocalSet(STORAGE_KEYS.ITEMS, state.items);
   if (!isEdit) { const { order, pinned } = getUserCardLayout(); if (!order.includes(id)) await saveUserCardLayout([id, ...order], pinned, false); }
-  await recordDelta(isEdit ? "UPDATE" : "ADD", "items", id, encRecord, `${plainRecord.title} [${shareMode === "all" ? "shared: all" : shareMode === "specific" ? `shared: ${sharedWith.length} user(s)` : "private"}]`);
+  const shareLabel = shareMode === "all" ? "shared: all" : shareMode === "specific" ? `shared: ${sharedWith.length} user(s)` : "private";
+  await recordDelta(isEdit ? "UPDATE" : "ADD", "items", id, encRecord, `${plainRecord.title} [${shareLabel}${shareExpiresAt ? `, exp ${formatShareExpiryShort(shareExpiresAt)}` : ""}]`);
   entryModal.classList.add("hidden"); refreshAllViews(); showToast(isEdit ? "Entry encrypted & updated" : "Entry encrypted & saved", "success");
 });
 
@@ -1741,8 +1749,13 @@ function renderAdminPanel() {
     const rowActions = isTargetRoot ? `<span class="text-zinc-600">System Admin</span>` : (root || !isTargetSub) ? `${root ? (isTargetSub ? `<button type="button" data-toggle-role-user="${escapeHTML(u.userId)}" class="toggle-role-btn text-zinc-300 hover:text-saffron-400 underline">Set User</button>` : `<button type="button" data-toggle-role-user="${escapeHTML(u.userId)}" class="toggle-role-btn text-saffron-400 hover:underline">Set Admin</button>`) : ""}<button type="button" data-del-user="${escapeHTML(u.userId)}" class="del-user-btn text-red-400 hover:underline">Delete User & Data</button>` : `<span class="text-zinc-500 italic">Admin</span>`;
     return `<tr><td class="py-2.5 px-3 font-mono text-white">${escapeHTML(u.userId)}</td><td class="py-2.5 px-3">${roleBadge}</td><td class="py-2.5 px-3">${u.twoFactorEnabled ? '<span class="text-emerald-400">Enabled</span>' : '<span class="text-zinc-500">Off</span>'}</td><td class="py-2.5 px-3 text-zinc-300">${activeCount} active <span class="text-amber-400/80">(${trashCount} trash)</span></td><td class="py-2.5 px-3 text-right space-x-2 whitespace-nowrap">${rowActions}</td></tr>`;
   }).join("");
-  const filteredAll = allItems.filter(i => state.adminUserFilter === "all" || i.ownerId === state.adminUserFilter).filter(i => state.adminStatusFilter === "all" || (state.adminStatusFilter === "active" ? !i.deletedAt : Boolean(i.deletedAt))).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  const filteredAll = allItems
+    .filter(i => state.adminUserFilter === "all" || i.ownerId === state.adminUserFilter)
+    .filter(i => state.adminStatusFilter === "all" || (state.adminStatusFilter === "active" ? !i.deletedAt : Boolean(i.deletedAt)))
+    .filter(i => !(state.privacyShield && i.sensitive))
+    .sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
   document.getElementById("admin-all-items-grid").innerHTML = filteredAll.length ? filteredAll.map(i => buildItemCardHTML(i, true)).join("") : `<p class="text-xs text-zinc-500 col-span-full py-6 text-center">No entries match the current filter.</p>`;
+  refreshVisibleTotpCards(true);
 }
 
 document.getElementById("admin-user-filter").addEventListener("change", (e) => { state.adminUserFilter = e.target.value; renderAdminPanel(); });
@@ -1790,7 +1803,7 @@ document.getElementById("admin-delete-all-data-btn").addEventListener("click", a
   safeLocalSet(STORAGE_KEYS.ITEMS, state.items); refreshAllViews(); showToast(`Purged all ${all.length} entries.`, "success");
 });
 
-// --- BACKUP & RESTORE ---
+// --- BACKUP / RESTORE ---
 function downloadJSON(filename, obj) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }));
   const a = document.createElement("a"); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url);
@@ -1829,7 +1842,7 @@ document.getElementById("save-cloud-config").addEventListener("click", async () 
 });
 document.getElementById("clear-cloud-config").addEventListener("click", async () => { safeLocalRemove(STORAGE_KEYS.CLOUD_CFG); state.cloudEnabled = false; cloudModal.classList.add("hidden"); await initCloudIfConfigured(); showToast("Reset to embedded safronvault config", "info"); });
 
-// --- MULTI-FILE VERSION CHECKER (Checks index.html, styles.css & app.js) ---
+// --- MULTI-FILE LIVE VERSION CHECKER (Checks index.html, styles.css & app.js) ---
 let baselineBundleHash = null;
 let isCheckingUpdate = false;
 
@@ -1845,21 +1858,16 @@ function extractRemoteVersion(html) {
 
 async function fetchLiveBundleSignature() {
   const pageUrl = window.location.href.split("#")[0].split("?")[0];
-  const dirBase = pageUrl.endsWith("/") ? pageUrl : pageUrl.slice(0, pageUrl.lastIndexOf("/") + 1);
-  const ts = Date.now();
-  const [htmlRes, cssRes, jsRes] = await Promise.all([
-    fetch(`${pageUrl}?sv_check=${ts}`, { cache: "no-store" }),
-    fetch(`${dirBase}styles.css?sv_check=${ts}`, { cache: "no-store" }),
-    fetch(`${dirBase}app.js?sv_check=${ts}`, { cache: "no-store" })
+  const stamp = Date.now();
+  const [htmlText, cssText, jsText] = await Promise.all([
+    fetch(`${pageUrl}?sv_check=${stamp}`, { cache: "no-store" }).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }),
+    fetch(`./styles.css?sv_check=${stamp}`, { cache: "no-store" }).then(r => r.ok ? r.text() : "").catch(() => ""),
+    fetch(`./app.js?sv_check=${stamp}`, { cache: "no-store" }).then(r => r.ok ? r.text() : "").catch(() => "")
   ]);
-  if (!htmlRes.ok) throw new Error(`HTTP ${htmlRes.status}`);
-  const html = await htmlRes.text();
-  const css = cssRes.ok ? await cssRes.text() : "";
-  const js = jsRes.ok ? await jsRes.text() : "";
   return {
-    urls: [pageUrl, `${dirBase}styles.css`, `${dirBase}app.js`],
-    hash: await sha256Hex(`${html}\n/*CSS*/\n${css}\n/*JS*/\n${js}`),
-    version: extractRemoteVersion(html)
+    pageUrl,
+    hash: await sha256Hex(`${htmlText}\n---\n${cssText}\n---\n${jsText}`),
+    version: extractRemoteVersion(htmlText)
   };
 }
 
@@ -1877,6 +1885,7 @@ async function checkAndReloadIfChanged() {
     showToast("Local file mode — refresh manually to load file edits.", "info");
     return;
   }
+
   isCheckingUpdate = true;
   const badges = document.querySelectorAll(".version-check-btn");
   badges.forEach(b => { b.disabled = true; b.textContent = "Checking..."; });
@@ -1889,7 +1898,11 @@ async function checkAndReloadIfChanged() {
     if (versionChanged || contentChanged) {
       const label = versionChanged ? ` (${sig.version})` : "";
       showToast(`Update detected${label} — reloading...`, "success");
-      await Promise.allSettled(sig.urls.map(u => fetch(u, { cache: "reload" })));
+      await Promise.allSettled([
+        fetch(sig.pageUrl, { cache: "reload" }),
+        fetch("./styles.css", { cache: "reload" }),
+        fetch("./app.js", { cache: "reload" })
+      ]);
       setTimeout(() => window.location.reload(), 350);
       return;
     }
@@ -1900,7 +1913,10 @@ async function checkAndReloadIfChanged() {
     showToast("Could not check for updates right now.", "error");
   } finally {
     isCheckingUpdate = false;
-    badges.forEach(b => { b.disabled = false; b.textContent = window.VAULT_VERSION || "v4.0"; });
+    badges.forEach(b => {
+      b.disabled = false;
+      b.textContent = window.VAULT_VERSION || "v4.0";
+    });
   }
 }
 
@@ -1913,7 +1929,7 @@ document.querySelectorAll(".version-check-btn").forEach(btn => {
 });
 
 syncIdleSettingsUI();
-syncPrivacyShieldUI(0);
+syncPrivacyShieldUI();
 await Promise.allSettled([
   captureBuildBaseline(),
   initCloudIfConfigured(),
