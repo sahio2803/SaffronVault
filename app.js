@@ -1054,6 +1054,22 @@ async function startFirestoreListeners() {
         }, () => {});
     state.unsubs.push(unsubUsers);
 
+    // P-09: Live shared_vault_key listener for active sessions
+    state.unsubs.push(
+      onSnapshot(sharedKeyRef, async snap => {
+        if (!snap.exists() || !snap.data()?.key) return;
+        const nextKey = snap.data().key;
+        if (nextKey !== state.sharedVaultKey) {
+          state.sharedVaultKey = nextKey;
+          decryptionCache.clear();
+          if (!state.isVaultLocked) {
+            state.items = await hydrateItemsMap(state.rawItems);
+            refreshAllViews();
+          }
+        }
+      }, () => {})
+    );
+
     if (isAdminSession) {
       state.unsubs.push(onSnapshot(itemsRef, async snap => {
         const fresh = {}; snap.forEach(d => { fresh[d.id] = d.data(); });
@@ -1085,20 +1101,7 @@ async function startFirestoreListeners() {
 
     if (isAdminSession) {
       const alertCfgRef = doc(state.db, "saffron_vault", state.ns, "settings", "security_alert_config");
-      state.unsubs.push(
-        onSnapshot(doc(state.db, "saffron_vault", state.ns, "settings", "shared_vault_key"), async snap => {
-          if (!snap.exists() || !snap.data()?.key) return;
-          const nextKey = snap.data().key;
-          if (nextKey !== state.sharedVaultKey) {
-            state.sharedVaultKey = nextKey;
-            decryptionCache.clear();
-            if (!state.isVaultLocked) {
-              state.items = await hydrateItemsMap(state.rawItems);
-              refreshAllViews();
-            }
-          }
-        }, () => {})
-      );
+      try { const s = await getDoc(alertCfgRef); state.alertConfig = s.exists() ? { ...createEmptyAlertConfig(), ...s.data() } : createEmptyAlertConfig(); populateAlertConfigForm(); } catch {}
       state.unsubs.push(
         onSnapshot(alertCfgRef, snap => { state.alertConfig = snap.exists() ? { ...createEmptyAlertConfig(), ...snap.data() } : createEmptyAlertConfig(); populateAlertConfigForm(); }, () => {}),
         onSnapshot(collection(state.db, "saffron_vault", state.ns, "deltas"), snap => {
@@ -2180,7 +2183,12 @@ document.getElementById("admin-delete-all-data-btn").addEventListener("click", a
   const all = Object.values(state.items); if (!all.length) { showToast("Vault is already empty.", "info"); return; }
   if (!(await requireAdminActionAuth(`Purge all ${all.length} vault entry/entries`))) return;
   if (!(await askConfirmation("Purge All Vault Data?", `Permanently delete ALL ${all.length} vault entry/entries across ALL users?`, `Purge ${all.length} Entry/Entries`))) return;
-  document.getElementById("rotate-shared-key-btn").addEventListener("click", async () => {
+  for (const item of all) { delete state.items[item.id]; delete state.rawItems[item.id]; await recordDelta("PERMANENT_DELETE", "items", item.id, null, `Purged "${item.title}" (@${item.ownerId})`); }
+  refreshAllViews(); showToast(`Purged all ${all.length} entries.`, "success");
+});
+
+// P-08: Admin Shared-Key Rotation
+document.getElementById("rotate-shared-key-btn")?.addEventListener("click", async () => {
   if (!hasAdminPrivileges() || !state.cloudEnabled || !state.db) {
     showToast("Admin login & Firestore required.", "error");
     return;
@@ -2331,7 +2339,7 @@ async function checkAndReloadIfChanged() {
     isCheckingUpdate = false;
     badges.forEach(b => {
       b.disabled = false;
-      b.textContent = window.VAULT_VERSION || "v4.1.3";
+      b.textContent = window.VAULT_VERSION || "v4.1.4";
     });
   }
 }
@@ -2340,7 +2348,7 @@ async function checkAndReloadIfChanged() {
 state.deltas = safeLocalGet(STORAGE_KEYS.DELTAS, []);
 state.securityAlerts = safeLocalGet(STORAGE_KEYS.ALERTS_LOG, []);
 document.querySelectorAll(".version-check-btn").forEach(btn => {
-  btn.textContent = window.VAULT_VERSION || "v4.1.3";
+  btn.textContent = window.VAULT_VERSION || "v4.1.4";
   btn.addEventListener("click", checkAndReloadIfChanged);
 });
 
