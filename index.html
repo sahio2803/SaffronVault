@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SaffronVault v4.0 — Secure Encrypted Vault</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <title>SaffronVault v4.1.2 — Secure Encrypted Vault</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -46,11 +47,13 @@
     };
     window.VAULT_NAMESPACE = "saffron-vault-prod";
     window.VAULT_AUTH_DOMAIN = "saffronvault.local";
-    window.VAULT_VERSION = "v4.0";
+    window.VAULT_VERSION = "v4.1.2";
     window.TRASH_RETENTION_DAYS = 30;
     window.MAX_LOGIN_ATTEMPTS = 5;
     window.LOCKOUT_DURATION_MS = 15 * 60 * 1000;
     window.DEFAULT_IDLE_LOCK_MINUTES = 5;
+    window.PASSWORD_HISTORY_LIMIT = 5;
+    window.EXPIRY_ALERT_WINDOW_DAYS = 30;
   </script>
 
   <div id="toast-container" aria-live="polite" class="fixed bottom-20 sm:bottom-5 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
@@ -84,6 +87,36 @@
           <button id="unlock-vault-submit-btn" type="submit" class="w-2/3 py-2.5 rounded-xl bg-saffron-500 hover:bg-saffron-400 disabled:opacity-50 text-black font-semibold text-xs transition">Unlock Vault</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Instant QR Transfer & Wi-Fi Connect Modal -->
+  <div id="qr-transfer-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-sm card-surface border border-saffron-500/40 rounded-2xl p-6 shadow-2xl space-y-4 saffron-glow">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="qr-modal-title" class="text-base font-bold text-white truncate">QR Transfer</h3>
+          <p id="qr-modal-subtitle" class="text-[11px] font-mono text-saffron-400 truncate mt-0.5">Scan with phone camera</p>
+        </div>
+        <button id="close-qr-modal" type="button" class="text-zinc-400 hover:text-white text-xl leading-none px-1">&times;</button>
+      </div>
+
+      <div class="flex flex-col items-center justify-center bg-white p-4 rounded-2xl w-fit mx-auto shadow-inner">
+        <div id="qr-transfer-canvas" class="qr-canvas-frame"></div>
+      </div>
+
+      <div class="bg-obsidian-950 border border-zinc-800 rounded-xl p-3 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Encoded Payload</span>
+          <button id="qr-toggle-preview-btn" type="button" class="hidden text-[10px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-medium transition">Show</button>
+        </div>
+        <p id="qr-modal-preview" class="text-xs font-mono text-zinc-300 break-all max-h-20 overflow-y-auto leading-relaxed"></p>
+      </div>
+
+      <div class="flex gap-2">
+        <button id="qr-modal-copy-btn" type="button" class="flex-1 py-2.5 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-xs transition">Copy Value</button>
+        <button id="qr-modal-done-btn" type="button" class="px-4 py-2.5 rounded-xl border border-zinc-800 hover:border-zinc-700 text-xs text-zinc-300 hover:text-white transition">Done</button>
+      </div>
     </div>
   </div>
 
@@ -167,6 +200,7 @@
     </div>
   </div>
 
+  <!-- AUTH / LOGIN VIEW -->
   <div id="auth-view" class="flex-1 flex flex-col items-center justify-center p-4">
     <div class="w-full max-w-md card-surface border border-zinc-800/90 rounded-2xl p-6 sm:p-7 saffron-glow">
       <div class="flex items-center justify-between gap-2 mb-6">
@@ -233,7 +267,7 @@
         <span id="client-ip-badge" class="font-mono">IP: detecting...</span>
         <div class="flex items-center gap-2 font-mono shrink-0">
           <button id="login-version-badge" type="button" title="Check for updates and reload if changed"
-            class="version-check-btn px-2 py-0.5 rounded-md bg-saffron-500/15 hover:bg-saffron-500/30 text-saffron-400 border border-saffron-500/30 hover:border-saffron-500/60 font-semibold cursor-pointer transition">v4.0</button>
+            class="version-check-btn px-2 py-0.5 rounded-md bg-saffron-500/15 hover:bg-saffron-500/30 text-saffron-400 border border-saffron-500/30 hover:border-saffron-500/60 font-semibold cursor-pointer transition">v4.1.2</button>
           <span class="text-zinc-400">safronvault</span>
         </div>
       </div>
@@ -244,7 +278,7 @@
   <div id="app-view" class="hidden flex-1 flex flex-col pb-24">
     <header class="sticky top-0 z-30 bg-obsidian-950 border-b border-zinc-800/80 px-3 sm:px-6 py-2.5 shadow-md">
       <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
-        <div class="pointer-events-auto flex items-center gap-2 shrink-0 bg-obsidian-900/95 border border-zinc-800/90 px-3 py-1.5 rounded-full shadow-lg">
+        <div class="flex items-center gap-2 shrink-0 bg-obsidian-900 border border-zinc-800/90 px-3 py-1.5 rounded-full">
           <div class="w-7 h-7 rounded-full bg-gradient-to-br from-saffron-400 to-saffron-600 flex items-center justify-center text-black font-bold shadow-md shadow-saffron-500/20">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
@@ -252,12 +286,12 @@
           </div>
           <span class="font-bold text-sm tracking-tight text-white">Saffron<span class="text-saffron-500">Vault</span></span>
           <button id="app-version-badge" type="button" title="Check for updates and reload if changed"
-            class="version-check-btn px-2 py-0.5 text-[10px] font-mono rounded-full bg-zinc-950 hover:bg-saffron-500/15 text-zinc-400 hover:text-saffron-400 border border-zinc-800 hover:border-saffron-500/50 cursor-pointer transition">v4.0</button>
+            class="version-check-btn px-2 py-0.5 text-[10px] font-mono rounded-full bg-zinc-950 hover:bg-saffron-500/15 text-zinc-400 hover:text-saffron-400 border border-zinc-800 hover:border-saffron-500/50 cursor-pointer transition">v4.1.2</button>
           <span id="role-badge" class="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-full bg-saffron-500/15 text-saffron-400 border border-saffron-500/30">USER</span>
         </div>
 
         <nav id="app-nav-pill" aria-label="Primary Navigation"
-          class="pointer-events-auto order-3 lg:order-2 w-full lg:w-auto flex items-center justify-start sm:justify-center gap-1 p-1 rounded-full bg-obsidian-900 border border-zinc-800 shadow-lg overflow-x-auto no-scrollbar">
+          class="order-3 lg:order-2 w-full lg:w-auto flex items-center justify-start sm:justify-center gap-1 p-1 rounded-full bg-obsidian-900 border border-zinc-800 overflow-x-auto no-scrollbar">
           <button data-tab="vault" type="button" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold bg-saffron-500 text-black transition">My Vault</button>
           <button data-tab="trash" type="button" class="nav-tab whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium text-zinc-400 hover:text-white transition flex items-center gap-1.5">
             <span>Trash (30d)</span>
@@ -267,22 +301,22 @@
           <button id="admin-tab-btn" data-tab="admin" type="button" class="hidden nav-tab whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium text-zinc-400 hover:text-white transition">Admin Control</button>
         </nav>
 
-        <div class="pointer-events-auto order-2 lg:order-3 flex items-center gap-1.5 shrink-0">
-          <button id="open-cloud-btn-app" type="button" class="px-2.5 py-1.5 rounded-full bg-obsidian-900/95 border border-zinc-800 hover:border-saffron-500/50 text-xs flex items-center gap-1.5 shadow-lg transition" title="View Cloud Sync & Access Scope">
+        <div class="order-2 lg:order-3 flex items-center gap-1.5 shrink-0">
+          <button id="open-cloud-btn-app" type="button" class="px-2.5 py-1.5 rounded-full bg-obsidian-900 border border-zinc-800 hover:border-saffron-500/50 text-xs flex items-center gap-1.5 transition" title="View Cloud Sync & Access Scope">
             <span id="app-sync-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
             <span id="app-sync-label" class="text-zinc-300 font-medium">Connecting...</span>
           </button>
-          <span id="current-user-pill" class="hidden sm:inline-block text-xs font-mono text-zinc-300 bg-obsidian-900/95 border border-zinc-800 px-2.5 py-1.5 rounded-full shadow-lg"></span>
+          <span id="current-user-pill" class="hidden sm:inline-block text-xs font-mono text-zinc-300 bg-obsidian-900 border border-zinc-800 px-2.5 py-1.5 rounded-full"></span>
           <button id="header-shield-btn" type="button" title="Privacy Shield (Travel Mode) — Hide sensitive entries"
-            class="px-2.5 py-1.5 rounded-full bg-obsidian-900/95 hover:border-sky-400/60 border border-zinc-800 text-xs text-zinc-300 font-semibold shadow-lg transition flex items-center gap-1">
+            class="px-2.5 py-1.5 rounded-full bg-obsidian-900 hover:border-sky-400/60 border border-zinc-800 text-xs text-zinc-300 font-semibold transition flex items-center gap-1">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4z"/></svg>
             <span class="hidden sm:inline">Shield</span>
           </button>
-          <button id="header-lock-btn" type="button" title="Quick Lock (Ctrl+L)" class="px-2.5 py-1.5 rounded-full bg-obsidian-900/95 hover:bg-saffron-500/15 border border-zinc-800 hover:border-saffron-500/60 text-xs text-saffron-400 font-semibold shadow-lg transition flex items-center gap-1">
+          <button id="header-lock-btn" type="button" title="Quick Lock (Ctrl+L)" class="px-2.5 py-1.5 rounded-full bg-obsidian-900 hover:bg-saffron-500/15 border border-zinc-800 hover:border-saffron-500/60 text-xs text-saffron-400 font-semibold transition flex items-center gap-1">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
             <span class="hidden sm:inline">Lock</span>
           </button>
-          <button id="logout-btn" type="button" class="px-3 py-1.5 rounded-full bg-obsidian-900/95 hover:bg-red-950/70 border border-zinc-800 hover:border-red-900/60 text-xs text-zinc-300 hover:text-red-300 shadow-lg transition">Logout</button>
+          <button id="logout-btn" type="button" class="px-3 py-1.5 rounded-full bg-obsidian-900 hover:bg-red-950/70 border border-zinc-800 hover:border-red-900/60 text-xs text-zinc-300 hover:text-red-300 transition">Logout</button>
         </div>
       </div>
     </header>
@@ -330,14 +364,14 @@
         </div>
       </div>
 
-      <!-- Search, Filters, Health & Tags -->
+      <!-- Search, Filters, Expiring, Health & Tags -->
       <div class="card-surface border border-zinc-800/80 p-4 rounded-2xl space-y-3">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="relative flex-1 max-w-md min-w-0">
             <svg class="w-3.5 h-3.5 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M16.65 10.5a6.15 6.15 0 11-12.3 0 6.15 6.15 0 0112.3 0z"/>
             </svg>
-            <input id="search-input" type="text" placeholder="Search title, site, #tags, ID, notes... (Press /)"
+            <input id="search-input" type="text" placeholder="Search title, site, Wi-Fi, #tags, ID, notes... (Press /)"
               class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-saffron-500 transition" />
             <button id="clear-search-btn" type="button" title="Clear search" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white text-sm leading-none">&times;</button>
           </div>
@@ -358,11 +392,16 @@
             <span>Shared With Me</span>
             <span id="shared-count-pill" class="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-zinc-800 text-saffron-400">0</span>
           </button>
+          <button data-filter="expiring" type="button" class="filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 flex items-center gap-1.5 transition">
+            <span>Expiring Soon</span>
+            <span id="expiring-count-pill" class="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-zinc-800 text-amber-300">0</span>
+          </button>
           <button data-filter="health" type="button" class="filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 flex items-center gap-1.5 transition">
             <span>Health Audit</span>
             <span id="health-count-pill" class="px-1.5 py-0.5 rounded-full text-[10px] leading-none bg-zinc-800 text-red-400">0</span>
           </button>
           <button data-filter="credential" type="button" class="filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 transition">ID & Passwords</button>
+          <button data-filter="wifi" type="button" class="filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 transition">Wi-Fi</button>
           <button data-filter="location" type="button" class="filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 transition">Locations</button>
           <button data-filter="image" type="button" class="filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 transition">Images</button>
           <button data-filter="note" type="button" class="filter-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-medium bg-obsidian-950 text-zinc-400 hover:text-white border border-zinc-800 transition">Notes</button>
@@ -390,7 +429,7 @@
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500 px-1">
-        <span id="vault-mode-hint">Tip: Tap any ID, password, live 2FA code, link, address, or note pill to copy it automatically.</span>
+        <span id="vault-mode-hint">Tip: Tap any field to copy, or tap <strong class="text-zinc-300">QR</strong> to scan it straight to your phone.</span>
         <span class="hidden sm:inline font-mono text-zinc-600">Shortcuts: <kbd class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">/</kbd> Search &bull; <kbd class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">Ctrl+L</kbd> Lock &bull; <kbd class="px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-400">Esc</kbd> Close</span>
       </div>
 
@@ -399,7 +438,7 @@
         <div class="w-11 h-11 rounded-2xl bg-saffron-500/10 border border-saffron-500/25 text-saffron-400 flex items-center justify-center mx-auto text-lg font-bold">+</div>
         <div>
           <p id="vault-empty-title" class="text-sm font-semibold text-zinc-200">No entries yet</p>
-          <p id="vault-empty-desc" class="text-xs text-zinc-500 mt-1">Save passwords, 2FA codes, locations, Drive images, notes, or text snippets.</p>
+          <p id="vault-empty-desc" class="text-xs text-zinc-500 mt-1">Save passwords, 2FA codes, Wi-Fi networks, locations, Drive images, notes, or text snippets.</p>
         </div>
         <button id="empty-cta-btn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-xs transition">+ New Entry</button>
       </div>
@@ -667,7 +706,7 @@
         <button id="dock-search-btn" type="button" class="px-3 py-1.5 rounded-full bg-zinc-800/90 hover:bg-zinc-700 text-zinc-100 text-xs font-medium transition whitespace-nowrap">Search</button>
         <button id="dock-shield-btn" type="button" title="Toggle Privacy Shield" class="px-3 py-1.5 rounded-full bg-zinc-800/90 hover:bg-sky-500/20 text-zinc-300 text-xs font-semibold transition whitespace-nowrap flex items-center gap-1">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4z"/></svg>
-          <span class="hidden xs:inline">Shield</span>
+          <span class="hidden sm:inline">Shield</span>
         </button>
         <button id="dock-lock-btn" type="button" title="Quick Lock (Ctrl+L)" class="px-3 py-1.5 rounded-full bg-zinc-800/90 hover:bg-saffron-500/20 text-saffron-400 text-xs font-semibold transition whitespace-nowrap flex items-center gap-1.5">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
@@ -694,7 +733,8 @@
           <div>
             <label for="entry-type" class="block text-xs text-zinc-400 mb-1">Entry Type</label>
             <select id="entry-type" class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-saffron-500">
-              <option value="credential">ID & Password (with 2FA, Website & Notes)</option>
+              <option value="credential">ID & Password (with 2FA, Website & History)</option>
+              <option value="wifi">Wi-Fi Network (SSID, Password & Scannable QR)</option>
               <option value="location">Location (Address / Maps Link / Coordinates + Notes)</option>
               <option value="image">Image (Google Drive Public Share Link + Notes)</option>
               <option value="note">Secure Note(s)</option>
@@ -704,11 +744,11 @@
 
           <div>
             <label for="entry-title" class="block text-xs text-zinc-400 mb-1">Title *</label>
-            <input id="entry-title" type="text" required placeholder="e.g. GitHub Account, Home Office, ID Card Scan"
+            <input id="entry-title" type="text" required placeholder="e.g. GitHub Account, Home Wi-Fi, Passport Scan"
               class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-saffron-500" />
           </div>
 
-          <!-- Credential Fields + Built-In Per-Entry TOTP Secret -->
+          <!-- Credential Fields + Built-In 2FA + Password History -->
           <div id="credential-fields" class="space-y-3">
             <div>
               <label for="entry-website" class="block text-xs text-zinc-400 mb-1">Website / URL</label>
@@ -735,11 +775,57 @@
                 </div>
               </div>
             </div>
+
+            <!-- Per-Entry Password History (Last 5 Versions) -->
+            <div id="pass-history-wrapper" class="hidden bg-obsidian-950 border border-zinc-800 rounded-xl p-2.5 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <button type="button" id="toggle-pass-history-btn" class="flex items-center gap-1.5 text-[11px] font-semibold text-saffron-400 hover:text-saffron-300 transition">
+                  <span>Password History</span>
+                  <span id="pass-history-count" class="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-zinc-800 text-zinc-300">0</span>
+                  <span id="pass-history-chevron" class="text-zinc-500 text-[10px]">&#9662;</span>
+                </button>
+                <span class="text-[10px] text-zinc-500">Encrypted &bull; Last 5</span>
+              </div>
+              <div id="pass-history-list" class="hidden space-y-1.5 max-h-36 overflow-y-auto pt-1 border-t border-zinc-800/80"></div>
+            </div>
+
             <div>
               <label for="entry-totp-secret" class="block text-xs text-zinc-400 mb-1">2FA Secret Key (Base32 — Optional)</label>
               <input id="entry-totp-secret" type="text" autocomplete="off" placeholder="e.g. JBSWY3DPEHPK3PXP (generates live 6-digit codes on card)"
                 class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono uppercase text-saffron-300 placeholder-zinc-600 focus:outline-none focus:border-saffron-500" />
             </div>
+          </div>
+
+          <!-- Wi-Fi Fields (Instant Scannable Wi-Fi QR) -->
+          <div id="wifi-fields" class="hidden space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label for="entry-wifi-ssid" class="block text-xs text-zinc-400 mb-1">Network Name (SSID) *</label>
+                <input id="entry-wifi-ssid" type="text" placeholder="e.g. Home_5G"
+                  class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-saffron-500" />
+              </div>
+              <div>
+                <label for="entry-wifi-security" class="block text-xs text-zinc-400 mb-1">Security Type</label>
+                <select id="entry-wifi-security" class="w-full bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-saffron-500">
+                  <option value="WPA">WPA / WPA2 / WPA3</option>
+                  <option value="WEP">WEP</option>
+                  <option value="nopass">Open (No Password)</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label for="entry-wifi-pass" class="block text-xs text-zinc-400 mb-1">Wi-Fi Password</label>
+              <div class="flex gap-1.5">
+                <input id="entry-wifi-pass" type="password" placeholder="Enter Wi-Fi password"
+                  class="w-full min-w-0 bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-saffron-500" />
+                <button type="button" id="toggle-wifi-pass-btn" class="shrink-0 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-[11px] text-zinc-300 font-medium transition">Show</button>
+                <button type="button" id="gen-wifi-pass-btn" class="shrink-0 px-2.5 rounded-xl bg-zinc-800 hover:bg-saffron-500 hover:text-black text-xs text-saffron-400 font-semibold transition">Gen</button>
+              </div>
+            </div>
+            <label class="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <input id="entry-wifi-hidden" type="checkbox" class="w-4 h-4 accent-saffron-500 rounded" />
+              <span>Hidden SSID network</span>
+            </label>
           </div>
 
           <div id="location-fields" class="hidden space-y-3">
@@ -773,6 +859,24 @@
               <button type="button" id="add-note-field-btn" class="shrink-0 px-2.5 py-1 rounded-full bg-saffron-500/15 hover:bg-saffron-500/25 border border-saffron-500/40 text-[11px] font-semibold text-saffron-400 transition">+ Add Another Note</button>
             </div>
             <div id="notes-list-container" class="space-y-1.5 max-h-44 overflow-y-auto pr-0.5"></div>
+          </div>
+
+          <!-- Expiry & Renewal Tracking (Docs, Policies, Subscriptions) -->
+          <div class="bg-obsidian-950 border border-zinc-800 rounded-xl p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label for="entry-expires-on" class="text-xs font-semibold text-zinc-300 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                Expiry / Renewal Date
+              </label>
+              <div class="flex items-center gap-1">
+                <button type="button" data-expiry-days="30" class="quick-expiry-btn px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-[10px] font-mono text-zinc-400 hover:text-amber-300 transition">+30d</button>
+                <button type="button" data-expiry-days="365" class="quick-expiry-btn px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 text-[10px] font-mono text-zinc-400 hover:text-amber-300 transition">+1y</button>
+                <button type="button" id="clear-expiry-btn" class="px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-red-950/60 text-[10px] font-mono text-zinc-500 hover:text-red-300 transition">Clear</button>
+              </div>
+            </div>
+            <input id="entry-expires-on" type="date"
+              class="w-full bg-obsidian-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-saffron-500" />
+            <p class="text-[11px] text-zinc-500">Flags this card automatically at 30d, 10d, and 1d before expiry.</p>
           </div>
 
           <!-- Custom #Tags & Privacy Shield Sensitive Flag -->
