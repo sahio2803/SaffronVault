@@ -12,6 +12,8 @@ const MAX_ATTEMPTS = window.MAX_LOGIN_ATTEMPTS || 5;
 const LOCKOUT_MS = window.LOCKOUT_DURATION_MS || (15 * 60 * 1000);
 const PASSWORD_HISTORY_LIMIT = window.PASSWORD_HISTORY_LIMIT || 5;
 const EXPIRY_ALERT_WINDOW_DAYS = window.EXPIRY_ALERT_WINDOW_DAYS || 30;
+const APP_VERSION = "v4.1.4";
+window.VAULT_VERSION = APP_VERSION;
 
 function createEmptyAlertConfig() {
   return { alertEmail: "", emailjsServiceId: "", emailjsTemplateId: "", emailjsPublicKey: "" };
@@ -2338,10 +2340,8 @@ async function checkAndReloadIfChanged() {
     showToast("Could not check for updates right now.", "error");
   } finally {
     isCheckingUpdate = false;
-    badges.forEach(b => {
-      b.disabled = false;
-      b.textContent = window.VAULT_VERSION || "v4.1.4";
-    });
+    syncVersionBadges(APP_VERSION);
+    badges.forEach(b => { b.disabled = false; });
   }
 }
 
