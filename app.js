@@ -2321,6 +2321,7 @@ async function checkAndReloadIfChanged() {
 
     if (versionChanged || contentChanged) {
       const label = versionChanged ? ` (${sig.version})` : "";
+      if (sig.version) syncVersionBadges(sig.version);
       showToast(`Update detected${label} — reloading...`, "success");
       await Promise.allSettled([
         fetch(sig.pageUrl, { cache: "reload" }),
@@ -2344,14 +2345,21 @@ async function checkAndReloadIfChanged() {
   }
 }
 
+function syncVersionBadges(versionOverride = null) {
+  const ver = String(versionOverride || window.VAULT_VERSION || "v4.1.4").trim();
+  window.VAULT_VERSION = ver;
+  document.querySelectorAll(".version-check-btn").forEach(btn => {
+    if (!btn.disabled) btn.textContent = ver;
+  });
+}
+
 // --- BOOT ---
 state.deltas = safeLocalGet(STORAGE_KEYS.DELTAS, []);
 state.securityAlerts = safeLocalGet(STORAGE_KEYS.ALERTS_LOG, []);
 document.querySelectorAll(".version-check-btn").forEach(btn => {
-  btn.textContent = window.VAULT_VERSION || "v4.1.4";
   btn.addEventListener("click", checkAndReloadIfChanged);
 });
-
+syncVersionBadges();
 syncIdleSettingsUI();
 syncPrivacyShieldUI();
 await Promise.allSettled([
