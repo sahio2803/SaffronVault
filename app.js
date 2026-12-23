@@ -1915,7 +1915,7 @@ async function checkAndReloadIfChanged() {
     isCheckingUpdate = false;
     badges.forEach(b => {
       b.disabled = false;
-      b.textContent = window.VAULT_VERSION || "v4.0";
+      b.textContent = window.VAULT_VERSION || "v4.1.2";
     });
   }
 }
@@ -1924,7 +1924,7 @@ async function checkAndReloadIfChanged() {
 state.deltas = safeLocalGet(STORAGE_KEYS.DELTAS, []);
 state.securityAlerts = safeLocalGet(STORAGE_KEYS.ALERTS_LOG, []);
 document.querySelectorAll(".version-check-btn").forEach(btn => {
-  btn.textContent = window.VAULT_VERSION || "v4.0";
+  btn.textContent = window.VAULT_VERSION || "v4.1.2";
   btn.addEventListener("click", checkAndReloadIfChanged);
 });
 
