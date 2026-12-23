@@ -1,3 +1,7 @@
+:root {
+  color-scheme: dark;
+}
+
 body {
   background-color: #09090B;
   background-image:
@@ -67,6 +71,25 @@ body {
   border-color: rgba(56, 189, 248, 0.7) !important;
   background-color: rgba(14, 165, 233, 0.2) !important;
   color: #7DD3FC !important;
+}
+
+.qr-canvas-frame {
+  min-width: 200px;
+  min-height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qr-canvas-frame canvas,
+.qr-canvas-frame img {
+  display: block;
+  image-rendering: pixelated;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.8);
+  cursor: pointer;
 }
 
 @keyframes fadeSlideUp {
