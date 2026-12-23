@@ -659,7 +659,10 @@
       <div class="card-surface border border-zinc-800 rounded-2xl p-5">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h3 class="text-sm font-bold text-white">Registered Users & Security Status</h3>
-          <button id="delete-all-users-btn" type="button" class="px-3 py-1.5 rounded-lg bg-red-950/50 hover:bg-red-900/70 border border-red-900/70 text-[11px] text-red-300 font-semibold transition">Delete All Non-Admin Users & Their Data</button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="rotate-shared-key-btn" type="button" class="px-3 py-1.5 rounded-lg bg-saffron-500/15 hover:bg-saffron-500 hover:text-black border border-saffron-500/40 text-[11px] text-saffron-400 font-semibold transition">Rotate Shared Key</button>
+            <button id="delete-all-users-btn" type="button" class="px-3 py-1.5 rounded-lg bg-red-950/50 hover:bg-red-900/70 border border-red-900/70 text-[11px] text-red-300 font-semibold transition">Delete All Non-Admin Users & Their Data</button>
+          </div>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
