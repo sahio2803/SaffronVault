@@ -42,6 +42,7 @@ function safeLocalRemove(key) {
   try { window.localStorage.removeItem(key); } catch {}
 }
 safeLocalRemove("sv_alert_email_cfg_v1");
+safeLocalRemove("sv_items_v3");
 
 const STORAGE_KEYS = {
   USERS: "sv_users_v3",
@@ -66,7 +67,7 @@ const state = {
   lastTotpWindow: -1, lastActivityAt: Date.now(),
   idleTimeoutMin: Number.isFinite(savedIdleMin) && savedIdleMin >= 0 ? savedIdleMin : 5,
   privacyShield: Boolean(safeLocalGet(STORAGE_KEYS.SHIELD, false)),
-  currentUser: null, vaultEncryptionSecret: null, pending2FAUser: null, temp2FASecret: null,
+  currentUser: null, vaultEncryptionSecret: null, sharedVaultKey: null, pending2FAUser: null, temp2FASecret: null,
   filterType: "all", healthSubFilter: "all", activeTag: "", searchQuery: "",
   arrangeMode: false, draggedCardId: null,
   adminUserFilter: "all", adminStatusFilter: "all", passMode: "default",
@@ -141,6 +142,7 @@ function lockVault(reason = "Quick Lock") {
   if (!state.currentUser || state.isVaultLocked) return;
   state.isVaultLocked = true;
   state.vaultEncryptionSecret = null;
+  state.sharedVaultKey = null;
   decryptionCache.clear();
   hibpResults.clear();
   state.items = {};
@@ -369,7 +371,7 @@ async function decryptPayload(encObj, secret) {
   const buf = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64ToBytes(encObj.iv) }, key, base64ToBytes(encObj.ct));
   return JSON.parse(textDecoder.decode(buf));
 }
-function getSharedVaultSecret() { return `shared:${state.ns}`; }
+function getSharedVaultSecret() { return state.sharedVaultKey || `shared:${state.ns}`; }
 
 async function encodeVaultRecordForStorage(record, secretOverride = null) {
   const { _lockedByOtherKey: _omit, ...cleanRecord } = record;
@@ -395,7 +397,11 @@ async function encodeVaultRecordForStorage(record, secretOverride = null) {
 async function decodeVaultRecordFromStorage(rawItem) {
   if (!rawItem || !rawItem.encryptedSecrets) return rawItem;
   const isShared = rawItem.shareMode === "all" || rawItem.shareMode === "specific";
-  const secrets = isShared ? [getSharedVaultSecret(), state.vaultEncryptionSecret].filter(Boolean) : [state.vaultEncryptionSecret, getSharedVaultSecret()].filter(Boolean);
+  const legacyShared = `shared:${state.ns}`;
+  const secrets = isShared
+    ? [state.sharedVaultKey, legacyShared, state.vaultEncryptionSecret].filter(Boolean)
+    : [state.vaultEncryptionSecret, state.sharedVaultKey, legacyShared].filter(Boolean);
+  
   if (!secrets.length) return { ...rawItem, _lockedByOtherKey: true, notesList: [{ label: "Locked", text: "Unlock vault to decrypt." }] };
 
   const cacheKey = `${rawItem.id}|${rawItem.encryptedSecrets.iv}|${rawItem.encryptedSecrets.ct}|${secrets[0]}`;
@@ -474,6 +480,16 @@ function extractGoogleDriveFileId(url = "") {
   return null;
 }
 function resolveImagePreviewURL(rawUrl = "") { const id = extractGoogleDriveFileId(rawUrl); return id ? `https://lh3.googleusercontent.com/d/${id}=w1200` : rawUrl.trim(); }
+function sanitizeHttpUrl(raw = "") {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  try {
+    const u = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+    return (u.protocol === "https:" || u.protocol === "http:") ? u.href : "";
+  } catch {
+    return "";
+  }
+}
 function buildGoogleMapsURL(address = "", coords = "") {
   const c = coords.trim(), a = address.trim();
   if (c && /^https?:\/\//i.test(c)) return c;
@@ -816,13 +832,20 @@ async function startFirestoreListeners() {
     if (isAdminSession) {
       const usersSnap = await getDocs(collection(state.db, "saffron_vault", state.ns, "users"));
       const loaded = {}; usersSnap.forEach(d => { loaded[d.id] = d.data(); }); state.users = loaded;
-    } else {
-      try {
-        const dirSnap = await getDocs(collection(state.db, "saffron_vault", state.ns, "users"));
-        dirSnap.forEach(d => { if (!state.users[d.id]) state.users[d.id] = { userId: d.id }; });
-      } catch {}
     }
     safeLocalSet(STORAGE_KEYS.USERS, state.users);
+
+    const sharedKeyRef = doc(state.db, "saffron_vault", state.ns, "settings", "shared_vault_key");
+    try {
+      const keySnap = await getDoc(sharedKeyRef);
+      if (keySnap.exists() && keySnap.data()?.key) {
+        state.sharedVaultKey = keySnap.data().key;
+      } else if (isAdminSession) {
+        const randKey = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)));
+        await setDoc(sharedKeyRef, { key: randKey, createdAt: new Date().toISOString(), createdBy: myUid });
+        state.sharedVaultKey = randKey;
+      }
+    } catch {}
 
     const itemsRef = collection(state.db, "saffron_vault", state.ns, "items");
     const rawItems = {};
@@ -1040,7 +1063,7 @@ async function completeLogin(user) {
 document.getElementById("logout-btn").addEventListener("click", async () => {
   stopIdleWatcher(); stopTotpTicker(); stopFirestoreListeners(); decryptionCache.clear(); hibpResults.clear();
   if (state.auth) { try { await signOut(state.auth); } catch {} }
-  state.currentUser = null; state.pending2FAUser = null; state.vaultEncryptionSecret = null; state.isVaultLocked = false;
+  state.currentUser = null; state.pending2FAUser = null; state.vaultEncryptionSecret = null; state.sharedVaultKey = null; state.isVaultLocked = false;
   state.alertConfig = createEmptyAlertConfig(); state.arrangeMode = false; state.users = {}; state.items = {}; state.rawItems = {};
   state.searchQuery = ""; state.filterType = "all"; state.activeTag = ""; state.healthSubFilter = "all";
   state.adminUserFilter = "all"; state.adminStatusFilter = "all";
@@ -1284,7 +1307,7 @@ function buildItemCardHTML(item, isAdminInspector = false, cardIdx = -1, totalVi
 
   let bodyBlock = "";
   if (item.type === "credential") {
-    const siteHref = item.website ? (item.website.startsWith("http") ? item.website : "https://" + item.website) : "";
+    const siteHref = sanitizeHttpUrl(item.website);
     bodyBlock = `<div class="space-y-1.5 text-xs">
       ${item.website ? `<div data-copy="${escapeHTML(item.website)}" title="Tap to copy website" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">Site:</span><div class="flex items-center gap-2 min-w-0"><span class="text-saffron-400 truncate">${escapeHTML(item.website)}</span><a href="${escapeHTML(siteHref)}" target="_blank" rel="noopener" class="no-copy shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Open</a></div></div>` : ""}
       ${item.username ? `<div data-copy="${escapeHTML(item.username)}" title="Tap to copy ID" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">ID:</span><span class="font-mono text-zinc-200 truncate min-w-0">${escapeHTML(item.username)}</span></div>` : ""}
@@ -1292,14 +1315,14 @@ function buildItemCardHTML(item, isAdminInspector = false, cardIdx = -1, totalVi
       ${item.totpSecret ? `<div data-totp-item-id="${escapeHTML(item.id)}" data-copy="" title="Tap to copy 6-digit 2FA code" class="${tapClass} bg-obsidian-950 border border-saffron-500/30 rounded-xl px-2.5 py-2 space-y-1.5"><div class="flex items-center justify-between gap-2"><span class="text-zinc-500 shrink-0">2FA:</span><div class="flex items-center gap-2"><span class="totp-code-display font-mono font-semibold text-sm tracking-widest text-saffron-400">--- ---</span><span class="totp-secs-display font-mono text-[10px] text-zinc-400 w-6 text-right">30s</span></div></div><div class="h-1 w-full rounded-full bg-zinc-800 overflow-hidden"><div class="totp-progress-bar h-full rounded-full bg-saffron-500" style="width:100%"></div></div></div>` : ""}
     </div>`;
   } else if (item.type === "location") {
-    const mapsHref = buildGoogleMapsURL(item.address, item.coords);
+    const mapsHref = sanitizeHttpUrl(buildGoogleMapsURL(item.address, item.coords));
     bodyBlock = `<div class="space-y-1.5 text-xs">
       ${item.address ? `<div data-copy="${escapeHTML(item.address)}" title="Tap to copy address" class="${tapClass} flex items-start justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">Place:</span><span class="text-zinc-200 text-right break-words min-w-0">${escapeHTML(item.address)}</span></div>` : ""}
       ${item.coords ? `<div data-copy="${escapeHTML(item.coords)}" title="Tap to copy pin" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">Pin:</span><span class="font-mono text-[11px] text-zinc-300 truncate min-w-0">${escapeHTML(item.coords)}</span></div>` : ""}
       ${mapsHref ? `<div data-copy="${escapeHTML(mapsHref)}" title="Tap to copy Maps link" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 truncate min-w-0">${escapeHTML(mapsHref)}</span><a href="${escapeHTML(mapsHref)}" target="_blank" rel="noopener" class="no-copy shrink-0 text-[10px] px-2 py-0.5 rounded bg-saffron-500/20 hover:bg-saffron-500 hover:text-black text-saffron-400 font-medium transition">Maps &rarr;</a></div>` : ""}
     </div>`;
   } else if (item.type === "image") {
-    const rawLink = item.imageUrl || "", previewSrc = resolveImagePreviewURL(rawLink);
+    const rawLink = sanitizeHttpUrl(item.imageUrl || ""), previewSrc = rawLink ? resolveImagePreviewURL(rawLink) : "";
     bodyBlock = `<div class="space-y-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl p-2 text-xs">
       ${previewSrc ? `<div class="relative group overflow-hidden rounded-lg bg-black/60 flex items-center justify-center max-h-44"><img src="${escapeHTML(previewSrc)}" alt="${escapeHTML(item.title)}" loading="lazy" data-lightbox-src="${escapeHTML(previewSrc)}" data-lightbox-title="${escapeHTML(item.title)}" data-lightbox-drive="${escapeHTML(rawLink)}" class="vault-thumb open-lightbox-btn max-h-44 w-full object-contain cursor-zoom-in transition group-hover:scale-[1.02]" /><div class="vault-thumb-fallback hidden py-6 px-3 text-center text-[11px] text-zinc-400">Preview unavailable (set Drive access to "Anyone with the link").</div></div>` : ""}
       <div data-copy="${escapeHTML(rawLink)}" title="Tap to copy Drive link" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-900/90 border border-zinc-800 rounded-lg px-2.5 py-1.5"><span class="font-mono text-[11px] text-zinc-400 truncate min-w-0">${escapeHTML(rawLink)}</span><div class="flex items-center gap-1.5 shrink-0"><button type="button" data-lightbox-src="${escapeHTML(previewSrc)}" data-lightbox-title="${escapeHTML(item.title)}" data-lightbox-drive="${escapeHTML(rawLink)}" class="open-lightbox-btn no-copy text-[10px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-saffron-400 font-medium">Zoom</button><a href="${escapeHTML(rawLink)}" target="_blank" rel="noopener" class="no-copy text-[10px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200">Drive</a></div></div>
@@ -1388,8 +1411,8 @@ document.addEventListener("click", async (e) => {
   }
 
   const lbBtn = e.target.closest(".open-lightbox-btn");
-  if (lbBtn) { document.getElementById("lightbox-img").src = lbBtn.dataset.lightboxSrc || ""; document.getElementById("lightbox-title").textContent = lbBtn.dataset.lightboxTitle || "Image Preview"; document.getElementById("lightbox-drive-link").href = lbBtn.dataset.lightboxDrive || "#"; lightboxModal.classList.remove("hidden"); return; }
-
+  if (lbBtn) { document.getElementById("lightbox-img").src = sanitizeHttpUrl(lbBtn.dataset.lightboxSrc || ""); document.getElementById("lightbox-title").textContent = lbBtn.dataset.lightboxTitle || "Image Preview"; document.getElementById("lightbox-drive-link").href = sanitizeHttpUrl(lbBtn.dataset.lightboxDrive || "") || "#"; lightboxModal.classList.remove("hidden"); return; }
+  
   const revealBtn = e.target.closest(".reveal-btn");
   if (revealBtn) { const span = revealBtn.previousElementSibling, hidden = span.textContent === "••••••••"; span.textContent = hidden ? span.dataset.real : "••••••••"; revealBtn.textContent = hidden ? "Hide" : "Show"; return; }
 
