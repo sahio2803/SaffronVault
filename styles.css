@@ -100,3 +100,20 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .animate-toast {
   animation: fadeSlideUp 0.18s ease-out;
 }
+.card-transfer-blur {
+  filter: blur(6px);
+  pointer-events: none;
+  user-select: none;
+}
+
+.card-transfer-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(9, 9, 11, 0.55);
+  backdrop-filter: blur(3px);
+  border-radius: 1rem;
+}
