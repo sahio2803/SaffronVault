@@ -309,6 +309,9 @@ function closeQrTransferModal() {
   activeQrCopyValue = "";
   activeQrSensitive = false;
   activeQrRevealed = false;
+  pendingQrRenderSpec = null;
+  document.getElementById("qr-shield-gate")?.classList.add("hidden");
+  document.getElementById("qr-transfer-canvas")?.parentElement?.classList.remove("hidden");
   const canvasBox = document.getElementById("qr-transfer-canvas");
   if (canvasBox) canvasBox.innerHTML = "";
   const previewEl = document.getElementById("qr-modal-preview");
@@ -1441,6 +1444,10 @@ document.addEventListener("pointerdown", (e) => {
 ["pointerup", "pointercancel", "pointerleave"].forEach(evt => {
   document.addEventListener(evt, () => { clearTimeout(holdTimer); }, { passive: true });
 });
+document.addEventListener("dragstart", () => {
+  clearTimeout(holdTimer);
+  clearCardTransferOverlays();
+});
 // --- RENDERING ---
 function escapeHTML(str = "") { return String(str).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
 
@@ -1816,6 +1823,23 @@ document.getElementById("scan-transfer-qr-btn")?.addEventListener("click", async
     if (!markTransferRedeemed(env.codeId)) {
       showToast("Already redeemed — re-scanning is blocked.", "error");
       return;
+    }
+    if (state.cloudEnabled && state.db) {
+      try {
+        const codeRef = doc(state.db, "saffron_vault", state.ns, "transfer_codes", env.codeId);
+        const existing = await getDoc(codeRef);
+        if (existing.exists() && existing.data()?.redeemed) {
+          showToast("Already redeemed on another device — re-scan blocked.", "error");
+          return;
+        }
+        await setDoc(codeRef, {
+          codeId: env.codeId,
+          itemId: env.itemId,
+          redeemed: true,
+          redeemedBy: state.currentUser.userId,
+          redeemedAt: new Date().toISOString()
+        });
+      } catch {}
     }
     const sourceItem = state.items[env.itemId];
     if (!sourceItem) {
