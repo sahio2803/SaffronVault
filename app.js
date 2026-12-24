@@ -2281,6 +2281,9 @@ function extractRemoteVersion(html) {
   const m = html.match(/window\.VAULT_VERSION\s*=\s*["']([^"']+)["']/);
   return m ? m[1] : null;
 }
+function extractRemoteAppVersion(jsSource) {
+  const m = jsSource.match(/const\s+APP_VERSION\s*=\s*["']([^"']+)["']/);
+  return m ? m[1] : null;
 
 async function fetchLiveBundleSignature() {
   const pageUrl = window.location.href.split("#")[0].split("?")[0];
@@ -2293,7 +2296,7 @@ async function fetchLiveBundleSignature() {
   return {
     pageUrl,
     hash: await sha256Hex(`${htmlText}\n---\n${cssText}\n---\n${jsText}`),
-    version: extractRemoteVersion(htmlText)
+    version: extractRemoteAppVersion(jsText) || extractRemoteVersion(htmlText)
   };
 }
 
@@ -2301,7 +2304,7 @@ async function captureBuildBaseline() {
   if (window.location.protocol === "file:") return;
   try {
     const sig = await fetchLiveBundleSignature();
-    baselineBundleHash = (sig.version && sig.version !== window.VAULT_VERSION) ? "__STALE__" : sig.hash;
+    baselineBundleHash = (sig.version && sig.version !== APP_VERSION) ? "__STALE__" : sig.hash;
   } catch {}
 }
 
