@@ -58,7 +58,31 @@ const STORAGE_KEYS = {
   IDLE_MIN: "sv_idle_lock_min_v1",
   SHIELD: "sv_privacy_shield_v1"
 };
+const TRANSFER_REDEEMED_KEY = "sv_redeemed_transfers_v1";
+const redeemedTransferCodes = new Set(safeLocalGet(TRANSFER_REDEEMED_KEY, []));
+const issuedTransferCodes = new Map();
 
+function createOneTimeTransferPayload(item) {
+  const codeId = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const envelope = {
+    v: 1,
+    ns: state.ns,
+    codeId,
+    itemId: item.id,
+    ownerId: item.ownerId,
+    exp: Date.now() + 5 * 60 * 1000,
+    oneTime: true
+  };
+  issuedTransferCodes.set(codeId, envelope);
+  return { codeId, raw: JSON.stringify(envelope) };
+}
+
+function markTransferRedeemed(codeId) {
+  if (!codeId || redeemedTransferCodes.has(codeId)) return false;
+  redeemedTransferCodes.add(codeId);
+  safeLocalSet(TRANSFER_REDEEMED_KEY, Array.from(redeemedTransferCodes).slice(-300));
+  return true;
+}
 const savedIdleMin = Number(safeLocalGet(STORAGE_KEYS.IDLE_MIN, window.DEFAULT_IDLE_LOCK_MINUTES || 5));
 const MAX_DECRYPTION_CACHE = 250;
 const decryptionCache = new Map();
@@ -253,7 +277,7 @@ let activeQrPayload = "";
 let activeQrCopyValue = "";
 let activeQrSensitive = false;
 let activeQrRevealed = false;
-
+let pendingQrRenderSpec = null;
 function escapeWifiQrField(str = "") {
   return String(str).replace(/([\\;,:"])/g, "\\$1");
 }
@@ -308,14 +332,27 @@ function openQrTransferModal({ title, subtitle, qrText, copyText = qrText, sensi
   document.getElementById("qr-modal-title").textContent = title || "QR Transfer";
   document.getElementById("qr-modal-subtitle").textContent = subtitle || "Scan with phone camera";
   const canvasBox = document.getElementById("qr-transfer-canvas");
+  const gateBox = document.getElementById("qr-shield-gate");
   canvasBox.innerHTML = "";
+  pendingQrRenderSpec = null;
 
-  try {
-    const level = text.length > 700 && window.QRCode?.CorrectLevel ? window.QRCode.CorrectLevel.L : window.QRCode?.CorrectLevel?.M;
-    new QRCode(canvasBox, { text, width: 200, height: 200, correctLevel: level });
-  } catch {
-    showToast("Could not render QR code for this payload.", "error");
-    return;
+  const renderNow = () => {
+    try {
+      const level = text.length > 700 && window.QRCode?.CorrectLevel ? window.QRCode.CorrectLevel.L : window.QRCode?.CorrectLevel?.M;
+      new QRCode(canvasBox, { text, width: 200, height: 200, correctLevel: level });
+      gateBox?.classList.add("hidden");
+      canvasBox.parentElement?.classList.remove("hidden");
+    } catch {
+      showToast("Could not render QR code for this payload.", "error");
+    }
+  };
+
+  if (state.privacyShield && sensitive) {
+    pendingQrRenderSpec = renderNow;
+    canvasBox.parentElement?.classList.add("hidden");
+    gateBox?.classList.remove("hidden");
+  } else {
+    renderNow();
   }
 
   updateQrPreviewDisplay();
@@ -358,10 +395,19 @@ function openItemFieldQr(item, field, noteIdx = -1) {
 document.getElementById("close-qr-modal").addEventListener("click", closeQrTransferModal);
 document.getElementById("qr-modal-done-btn").addEventListener("click", closeQrTransferModal);
 qrModal.addEventListener("click", (e) => { if (e.target === qrModal) closeQrTransferModal(); });
+
 document.getElementById("qr-toggle-preview-btn").addEventListener("click", () => {
   activeQrRevealed = !activeQrRevealed;
   updateQrPreviewDisplay();
 });
+
+document.getElementById("qr-generate-gated-btn")?.addEventListener("click", () => {
+  if (typeof pendingQrRenderSpec === "function") {
+    pendingQrRenderSpec();
+    pendingQrRenderSpec = null;
+  }
+});
+
 document.getElementById("qr-modal-copy-btn").addEventListener("click", async () => {
   if (activeQrCopyValue) await copyTextToClipboard(activeQrCopyValue);
 });
@@ -1363,7 +1409,38 @@ document.addEventListener("drop", async (e) => {
   const visibleIds = getCurrentlyVisibleVaultIds(), fromIdx = visibleIds.indexOf(state.draggedCardId), toIdx = visibleIds.indexOf(target.dataset.cardId);
   if (fromIdx > -1 && toIdx > -1) { const [moved] = visibleIds.splice(fromIdx, 1); visibleIds.splice(toIdx, 0, moved); await applyReorderedVisibleIds(visibleIds); }
 });
+let holdTimer = null;
+function clearCardTransferOverlays() {
+  document.querySelectorAll(".card-transfer-overlay").forEach(el => {
+    const card = el.closest(".vault-arrangeable-card");
+    if (card) Array.from(card.children).forEach(ch => ch.classList.remove("card-transfer-blur"));
+    el.remove();
+  });
+}
 
+document.addEventListener("pointerdown", (e) => {
+  if (state.arrangeMode || state.isVaultLocked || e.target.closest(".no-copy")) return;
+  const card = e.target.closest(".vault-arrangeable-card");
+  if (!card || e.target.closest(".card-transfer-overlay")) {
+    if (!e.target.closest(".card-transfer-overlay")) clearCardTransferOverlays();
+    return;
+  }
+  const cardId = card.dataset.cardId;
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => {
+    clearCardTransferOverlays();
+    card.classList.add("relative");
+    Array.from(card.children).forEach(ch => ch.classList.add("card-transfer-blur"));
+    const overlay = document.createElement("div");
+    overlay.className = "card-transfer-overlay";
+    overlay.innerHTML = `<button type="button" data-transfer-card-id="${escapeHTML(cardId)}" class="transfer-qr-trigger px-4 py-2 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-bold text-xs shadow-xl transition">[Transfer]</button>`;
+    card.appendChild(overlay);
+  }, 3000);
+});
+
+["pointerup", "pointercancel", "pointerleave"].forEach(evt => {
+  document.addEventListener(evt, () => { clearTimeout(holdTimer); }, { passive: true });
+});
 // --- RENDERING ---
 function escapeHTML(str = "") { return String(str).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
 
@@ -1588,7 +1665,23 @@ document.addEventListener("keydown", (e) => {
 
 document.addEventListener("click", async (e) => {
   if (state.isVaultLocked) return;
-
+  
+const transferBtn = e.target.closest(".transfer-qr-trigger");
+  if (transferBtn) {
+    const item = state.items[transferBtn.dataset.transferCardId];
+    clearCardTransferOverlays();
+    if (!item) return;
+    const { codeId, raw } = createOneTimeTransferPayload(item);
+    openQrTransferModal({
+      title: item.title,
+      subtitle: `One-Time Transfer QR (${codeId}) • Expires in 5m`,
+      qrText: raw,
+      copyText: raw,
+      sensitive: Boolean(item.sensitive || item.password || item.wifiPassword)
+    });
+    return;
+  }
+  
   const qrBtn = e.target.closest(".qr-open-btn");
   if (qrBtn) {
     const item = state.items[qrBtn.dataset.qrItemId];
@@ -1705,6 +1798,51 @@ document.querySelectorAll(".filter-btn").forEach(btn => btn.addEventListener("cl
 const searchInputEl = document.getElementById("search-input"), clearSearchBtn = document.getElementById("clear-search-btn");
 searchInputEl.addEventListener("input", (e) => { state.searchQuery = e.target.value; clearSearchBtn.classList.toggle("hidden", !state.searchQuery); renderVault(); });
 clearSearchBtn.addEventListener("click", () => { searchInputEl.value = ""; state.searchQuery = ""; clearSearchBtn.classList.add("hidden"); renderVault(); searchInputEl.focus(); });
+
+document.getElementById("scan-transfer-qr-btn")?.addEventListener("click", async () => {
+  if (!state.currentUser || state.isVaultLocked) return;
+  const rawInput = window.prompt("Paste or scan one-time transfer QR payload:");
+  if (!rawInput) return;
+  try {
+    const env = JSON.parse(rawInput.trim());
+    if (!env?.codeId || !env?.itemId) {
+      showToast("Invalid transfer QR.", "error");
+      return;
+    }
+    if (env.exp && Date.now() > env.exp) {
+      showToast("Transfer QR expired.", "error");
+      return;
+    }
+    if (!markTransferRedeemed(env.codeId)) {
+      showToast("Already redeemed — re-scanning is blocked.", "error");
+      return;
+    }
+    const sourceItem = state.items[env.itemId];
+    if (!sourceItem) {
+      showToast(`Target entry (${env.itemId}) not accessible in this vault.`, "error");
+      return;
+    }
+    const importedId = `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const now = new Date().toISOString();
+    const copyRecord = {
+      ...sourceItem,
+      id: importedId,
+      ownerId: state.currentUser.userId,
+      shareMode: "private",
+      sharedWith: [],
+      createdAt: now,
+      updatedAt: now
+    };
+    const encRecord = await encodeVaultRecordForStorage(copyRecord);
+    state.items[importedId] = copyRecord;
+    state.rawItems[importedId] = encRecord;
+    await recordDelta("ADD", "items", importedId, encRecord, `Imported via 1x QR (${env.codeId})`);
+    refreshAllViews();
+    showToast(`Imported "${copyRecord.title}" (one-time code consumed).`, "success");
+  } catch {
+    showToast("Could not parse transfer QR payload.", "error");
+  }
+});
 
 // --- ENTRY MODAL (PASSWORD HISTORY, WI-FI, EXPIRY, NOTES, TAGS, 2FA, EXPIRING SHARES) ---
 const notesListContainer = document.getElementById("notes-list-container");
