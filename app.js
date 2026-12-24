@@ -12,7 +12,7 @@ const MAX_ATTEMPTS = window.MAX_LOGIN_ATTEMPTS || 5;
 const LOCKOUT_MS = window.LOCKOUT_DURATION_MS || (15 * 60 * 1000);
 const PASSWORD_HISTORY_LIMIT = window.PASSWORD_HISTORY_LIMIT || 5;
 const EXPIRY_ALERT_WINDOW_DAYS = window.EXPIRY_ALERT_WINDOW_DAYS || 30;
-const APP_VERSION = "v4.1.4";
+const APP_VERSION = "v4.1.4"; // <- ONLY place to bump when releasing
 window.VAULT_VERSION = APP_VERSION;
 
 function createEmptyAlertConfig() {
@@ -568,7 +568,7 @@ async function decodeVaultRecordFromStorage(rawItem) {
     } catch {}
   }
   const lockedPayload = { _lockedByOtherKey: true, notesList: [{ label: isShared ? "Key Sync" : "E2EE", text: isShared ? "Owner needs to re-save shared entry." : "Protected by owner's private vault key." }] };
-  decryptionCache.set(cacheKey, lockedPayload);
+  setDecryptionCache(cacheKey, lockedPayload);
   return { ...rawItem, ...lockedPayload };
 }
 
@@ -2277,13 +2277,18 @@ async function sha256Hex(str) {
   return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-function extractRemoteVersion(html) {
-  const m = html.match(/window\.VAULT_VERSION\s*=\s*["']([^"']+)["']/);
-  return m ? m[1] : null;
-}
 function extractRemoteAppVersion(jsSource) {
   const m = jsSource.match(/const\s+APP_VERSION\s*=\s*["']([^"']+)["']/);
   return m ? m[1] : null;
+}
+
+function syncVersionBadges(versionOverride = null) {
+  const ver = String(versionOverride || APP_VERSION).trim();
+  window.VAULT_VERSION = ver;
+  document.querySelectorAll(".version-check-btn").forEach(btn => {
+    if (!btn.disabled) btn.textContent = ver;
+  });
+}
 
 async function fetchLiveBundleSignature() {
   const pageUrl = window.location.href.split("#")[0].split("?")[0];
@@ -2296,7 +2301,7 @@ async function fetchLiveBundleSignature() {
   return {
     pageUrl,
     hash: await sha256Hex(`${htmlText}\n---\n${cssText}\n---\n${jsText}`),
-    version: extractRemoteAppVersion(jsText) || extractRemoteVersion(htmlText)
+    version: extractRemoteAppVersion(jsText)
   };
 }
 
@@ -2321,7 +2326,7 @@ async function checkAndReloadIfChanged() {
 
   try {
     const sig = await fetchLiveBundleSignature();
-    const versionChanged = Boolean(sig.version && sig.version !== window.VAULT_VERSION);
+    const versionChanged = Boolean(sig.version && sig.version !== APP_VERSION);
     const contentChanged = Boolean(baselineBundleHash && sig.hash !== baselineBundleHash);
 
     if (versionChanged || contentChanged) {
@@ -2333,12 +2338,14 @@ async function checkAndReloadIfChanged() {
         fetch("./styles.css", { cache: "reload" }),
         fetch("./app.js", { cache: "reload" })
       ]);
-      setTimeout(() => window.location.reload(), 350);
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("sv_reload", String(Date.now()));
+      setTimeout(() => window.location.replace(nextUrl.toString()), 350);
       return;
     }
 
     if (!baselineBundleHash) baselineBundleHash = sig.hash;
-    showToast(`No changes found — already on ${window.VAULT_VERSION}`, "info");
+    showToast(`No changes found — already on ${APP_VERSION}`, "info");
   } catch {
     showToast("Could not check for updates right now.", "error");
   } finally {
@@ -2348,21 +2355,14 @@ async function checkAndReloadIfChanged() {
   }
 }
 
-function syncVersionBadges(versionOverride = null) {
-  const ver = String(versionOverride || window.VAULT_VERSION || "v4.1.4").trim();
-  window.VAULT_VERSION = ver;
-  document.querySelectorAll(".version-check-btn").forEach(btn => {
-    if (!btn.disabled) btn.textContent = ver;
-  });
-}
-
 // --- BOOT ---
 state.deltas = safeLocalGet(STORAGE_KEYS.DELTAS, []);
 state.securityAlerts = safeLocalGet(STORAGE_KEYS.ALERTS_LOG, []);
 document.querySelectorAll(".version-check-btn").forEach(btn => {
   btn.addEventListener("click", checkAndReloadIfChanged);
 });
-syncVersionBadges();
+syncVersionBadges(APP_VERSION);
+
 syncIdleSettingsUI();
 syncPrivacyShieldUI();
 await Promise.allSettled([
