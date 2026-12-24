@@ -2483,7 +2483,10 @@ async function checkAndReloadIfChanged() {
 
   isCheckingUpdate = true;
   const badges = document.querySelectorAll(".version-check-btn");
-  badges.forEach(b => { b.disabled = true; b.textContent = "Checking..."; });
+  badges.forEach(b => {
+    b.disabled = true;
+    if (!clickedBtn || b === clickedBtn) b.textContent = "Checking...";
+  });
 
   try {
     const sig = await fetchLiveBundleSignature();
