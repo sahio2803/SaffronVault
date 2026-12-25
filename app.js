@@ -7,7 +7,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 const THIRTY_DAYS_MS = (window.TRASH_RETENTION_DAYS || 30) * 24 * 60 * 60 * 1000;
-const AUTH_DOMAIN_SUFFIX = window.VAULT_AUTH_DOMAIN || "saffronvault.local";
+const AUTH_DOMAIN_SUFFIX = window.VAULT_AUTH_DOMAIN || "Already redeemed — re-scanning is blocked.", "error").local";
 const MAX_ATTEMPTS = window.MAX_LOGIN_ATTEMPTS || 5;
 const LOCKOUT_MS = window.LOCKOUT_DURATION_MS || (15 * 60 * 1000);
 const PASSWORD_HISTORY_LIMIT = window.PASSWORD_HISTORY_LIMIT || 5;
@@ -1806,12 +1806,36 @@ const searchInputEl = document.getElementById("search-input"), clearSearchBtn = 
 searchInputEl.addEventListener("input", (e) => { state.searchQuery = e.target.value; clearSearchBtn.classList.toggle("hidden", !state.searchQuery); renderVault(); });
 clearSearchBtn.addEventListener("click", () => { searchInputEl.value = ""; state.searchQuery = ""; clearSearchBtn.classList.add("hidden"); renderVault(); searchInputEl.focus(); });
 
-document.getElementById("scan-transfer-qr-btn")?.addEventListener("click", async () => {
-  if (!state.currentUser || state.isVaultLocked) return;
-  const rawInput = window.prompt("Paste or scan one-time transfer QR payload:");
-  if (!rawInput) return;
+// Camera Scanner + Shared Redeem Function
+const qrScannerModal = document.getElementById("qr-scanner-modal");
+const qrScannerVideo = document.getElementById("qr-scanner-video");
+const qrScanStatus = document.getElementById("qr-scan-status");
+const qrVideoWrap = document.getElementById("qr-video-wrap");
+const qrManualInput = document.getElementById("qr-manual-paste-input");
+
+let qrScanStream = null;   // Active MediaStream from rear camera
+let qrScanRafId = null;    // requestAnimationFrame loop ID
+let qrScanBusy = false;    // Prevents double-firing on consecutive frames
+
+// Stops camera tracks, cancels scan loop, and hides modal
+function stopQrScanner() {
+  if (qrScanRafId) { cancelAnimationFrame(qrScanRafId); qrScanRafId = null; }
+  if (qrScanStream) {
+    qrScanStream.getTracks().forEach(t => t.stop());
+    qrScanStream = null;
+  }
+  if (qrScannerVideo) qrScannerVideo.srcObject = null;
+  qrScanBusy = false;
+  qrScannerModal?.classList.add("hidden");
+}
+
+// Validates, atomically claims (local + Firestore transaction), and imports the entry
+async function redeemTransferPayload(rawInput) {
+  const clean = String(rawInput || "").trim();
+  if (!clean || !state.currentUser || state.isVaultLocked) return;
+
   try {
-    const env = JSON.parse(rawInput.trim());
+    const env = JSON.parse(clean);
     if (!env?.codeId || !env?.itemId) {
       showToast("Invalid transfer QR.", "error");
       return;
@@ -1820,27 +1844,38 @@ document.getElementById("scan-transfer-qr-btn")?.addEventListener("click", async
       showToast("Transfer QR expired.", "error");
       return;
     }
+    // 1. Local single-use check
     if (!markTransferRedeemed(env.codeId)) {
       showToast("Already redeemed — re-scanning is blocked.", "error");
       return;
     }
+    // 2. Atomic Firestore transaction (blocks two devices racing on the same codeId)
     if (state.cloudEnabled && state.db) {
       try {
         const codeRef = doc(state.db, "saffron_vault", state.ns, "transfer_codes", env.codeId);
-        const existing = await getDoc(codeRef);
-        if (existing.exists() && existing.data()?.redeemed) {
+        const claimed = await runTransaction(state.db, async (tx) => {
+          const snap = await tx.get(codeRef);
+          if (snap.exists() && snap.data()?.redeemed) return false;
+          tx.set(codeRef, {
+            codeId: env.codeId,
+            itemId: env.itemId,
+            ownerId: env.ownerId || "",
+            redeemed: true,
+            redeemedBy: state.currentUser.userId,
+            redeemedAt: new Date().toISOString()
+          });
+          return true;
+        });
+        if (!claimed) {
           showToast("Already redeemed on another device — re-scan blocked.", "error");
           return;
         }
-        await setDoc(codeRef, {
-          codeId: env.codeId,
-          itemId: env.itemId,
-          redeemed: true,
-          redeemedBy: state.currentUser.userId,
-          redeemedAt: new Date().toISOString()
-        });
-      } catch {}
+      } catch {
+        showToast("Could not verify one-time code with cloud ledger.", "error");
+        return;
+      }
     }
+    // 3. Locate & clone source entry into the recipient's private vault
     const sourceItem = state.items[env.itemId];
     if (!sourceItem) {
       showToast(`Target entry (${env.itemId}) not accessible in this vault.`, "error");
@@ -1866,8 +1901,66 @@ document.getElementById("scan-transfer-qr-btn")?.addEventListener("click", async
   } catch {
     showToast("Could not parse transfer QR payload.", "error");
   }
+}
+
+// Opens rear camera if supported; gracefully falls back to paste box otherwise
+async function startQrCameraScan() {
+  if (!navigator.mediaDevices?.getUserMedia || !("BarcodeDetector" in window)) {
+    qrVideoWrap?.classList.add("hidden");
+    qrScanStatus.textContent = "Camera QR scan unavailable — paste code below.";
+    return;
+  }
+  qrVideoWrap?.classList.remove("hidden");
+  qrScanStatus.textContent = "Point camera at a transfer QR...";
+  try {
+    qrScanStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment" },
+      audio: false
+    });
+    qrScannerVideo.srcObject = qrScanStream;
+    await qrScannerVideo.play();
+    const detector = new BarcodeDetector({ formats: ["qr_code"] });
+
+    const scanFrame = async () => {
+      if (!qrScanStream || qrScanBusy) return;
+      try {
+        const codes = await detector.detect(qrScannerVideo);
+        if (codes.length && codes[0].rawValue) {
+          qrScanBusy = true;
+          const val = codes[0].rawValue;
+          stopQrScanner();
+          await redeemTransferPayload(val);
+          return;
+        }
+      } catch {}
+      qrScanRafId = requestAnimationFrame(scanFrame);
+    };
+    qrScanRafId = requestAnimationFrame(scanFrame);
+  } catch {
+    qrVideoWrap?.classList.add("hidden");
+    qrScanStatus.textContent = "Camera blocked — paste transfer code below.";
+  }
+}
+
+// Open scanner modal when tapping [QR] next to + New Entry
+document.getElementById("scan-transfer-qr-btn")?.addEventListener("click", () => {
+  if (!state.currentUser || state.isVaultLocked) return;
+  qrManualInput.value = "";
+  qrScannerModal.classList.remove("hidden");
+  startQrCameraScan();
 });
 
+// Close handlers (X button and backdrop click)
+document.getElementById("close-qr-scanner-modal")?.addEventListener("click", stopQrScanner);
+qrScannerModal?.addEventListener("click", (e) => { if (e.target === qrScannerModal) stopQrScanner(); });
+
+// Manual paste fallback inside the modal
+document.getElementById("qr-manual-redeem-btn")?.addEventListener("click", async () => {
+  const val = qrManualInput.value.trim();
+  if (!val) return;
+  stopQrScanner();
+  await redeemTransferPayload(val);
+});
 // --- ENTRY MODAL (PASSWORD HISTORY, WI-FI, EXPIRY, NOTES, TAGS, 2FA, EXPIRING SHARES) ---
 const notesListContainer = document.getElementById("notes-list-container");
 function renderNoteInputs(notesArray = [{ label: "#1", text: "" }]) {
