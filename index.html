@@ -89,7 +89,7 @@
       </form>
     </div>
   </div>
-  
+
   <!-- Instant QR Transfer & Wi-Fi Connect Modal -->
   <div id="qr-transfer-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
     <div class="w-full max-w-sm card-surface border border-saffron-500/40 rounded-2xl p-6 shadow-2xl space-y-4 saffron-glow">
@@ -100,15 +100,18 @@
         </div>
         <button id="close-qr-modal" type="button" class="text-zinc-400 hover:text-white text-xl leading-none px-1">&times;</button>
       </div>
+
       <div class="flex flex-col items-center justify-center bg-white p-4 rounded-2xl w-fit mx-auto shadow-inner">
         <div id="qr-transfer-canvas" class="qr-canvas-frame"></div>
       </div>
+
       <div id="qr-shield-gate" class="hidden bg-obsidian-950 border border-sky-500/40 rounded-2xl p-5 text-center space-y-2.5">
         <p class="text-xs text-sky-200 font-medium">Privacy Shield is ON — QR generation is paused.</p>
         <button id="qr-generate-gated-btn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500 hover:text-black border border-sky-400/50 text-sky-300 font-semibold text-xs transition">
           <span>&#128065; Tap to generate QR</span>
         </button>
       </div>
+
       <div class="bg-obsidian-950 border border-zinc-800 rounded-xl p-3 space-y-1.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Encoded Payload</span>
@@ -150,7 +153,7 @@
       </div>
     </div>
   </div>
-  
+
   <!-- Image Lightbox Modal -->
   <div id="image-lightbox" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4">
     <div class="max-w-4xl w-full flex items-center justify-between gap-3 mb-3">
