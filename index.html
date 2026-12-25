@@ -89,7 +89,7 @@
       </form>
     </div>
   </div>
-
+  
   <!-- Instant QR Transfer & Wi-Fi Connect Modal -->
   <div id="qr-transfer-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
     <div class="w-full max-w-sm card-surface border border-saffron-500/40 rounded-2xl p-6 shadow-2xl space-y-4 saffron-glow">
@@ -100,7 +100,6 @@
         </div>
         <button id="close-qr-modal" type="button" class="text-zinc-400 hover:text-white text-xl leading-none px-1">&times;</button>
       </div>
-
       <div class="flex flex-col items-center justify-center bg-white p-4 rounded-2xl w-fit mx-auto shadow-inner">
         <div id="qr-transfer-canvas" class="qr-canvas-frame"></div>
       </div>
@@ -125,6 +124,33 @@
     </div>
   </div>
 
+  <!-- Scan One-Time Transfer QR Modal -->
+  <div id="qr-scanner-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-sm card-surface border border-saffron-500/40 rounded-2xl p-5 shadow-2xl space-y-4 saffron-glow">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-white">Scan Transfer QR</h3>
+          <p id="qr-scan-status" class="text-[11px] font-mono text-saffron-400 mt-0.5">Starting camera...</p>
+        </div>
+        <button id="close-qr-scanner-modal" type="button" class="text-zinc-400 hover:text-white text-xl leading-none px-1">&times;</button>
+      </div>
+
+      <div id="qr-video-wrap" class="relative overflow-hidden rounded-2xl bg-black border border-zinc-800 aspect-square flex items-center justify-center">
+        <video id="qr-scanner-video" playsinline muted class="w-full h-full object-cover"></video>
+        <div class="pointer-events-none absolute inset-6 border-2 border-saffron-500/70 rounded-xl"></div>
+      </div>
+
+      <div class="space-y-2 pt-1 border-t border-zinc-800/80">
+        <label for="qr-manual-paste-input" class="block text-[11px] text-zinc-400">Or paste transfer code payload</label>
+        <div class="flex gap-2">
+          <input id="qr-manual-paste-input" type="text" placeholder='{"v":1,"codeId":"tr_..."}'
+            class="flex-1 min-w-0 bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-saffron-500" />
+          <button id="qr-manual-redeem-btn" type="button" class="shrink-0 px-3.5 py-2 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-xs transition">Redeem</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  
   <!-- Image Lightbox Modal -->
   <div id="image-lightbox" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4">
     <div class="max-w-4xl w-full flex items-center justify-between gap-3 mb-3">
