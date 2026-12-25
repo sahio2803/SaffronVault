@@ -317,7 +317,8 @@ function closeQrTransferModal() {
   if (canvasBox) canvasBox.innerHTML = "";
   const previewEl = document.getElementById("qr-modal-preview");
   if (previewEl) previewEl.textContent = "";
-  qrModal?.classList.add("hidden");
+  if (typeof stopQrScanner === "function") stopQrScanner();
+  qrModal?.classList.add("hidden")
 }
 
 function openQrTransferModal({ title, subtitle, qrText, copyText = qrText, sensitive = false }) {
@@ -2577,6 +2578,7 @@ async function checkAndReloadIfChanged() {
 
   isCheckingUpdate = true;
   const badges = document.querySelectorAll(".version-check-btn");
+  const clickedBtn = document.activeElement?.closest?.(".version-check-btn") || null;
   badges.forEach(b => {
     b.disabled = true;
     if (!clickedBtn || b === clickedBtn) b.textContent = "Checking...";
