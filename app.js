@@ -3,7 +3,7 @@ import {
   getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, updatePassword, signOut
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import {
-  initializeFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where
+  initializeFirestore, memoryLocalCache, collection, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, onSnapshot, query, where, runTransaction
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 const THIRTY_DAYS_MS = (window.TRASH_RETENTION_DAYS || 30) * 24 * 60 * 60 * 1000;
@@ -12,6 +12,9 @@ const MAX_ATTEMPTS = window.MAX_LOGIN_ATTEMPTS || 5;
 const LOCKOUT_MS = window.LOCKOUT_DURATION_MS || (15 * 60 * 1000);
 const PASSWORD_HISTORY_LIMIT = window.PASSWORD_HISTORY_LIMIT || 5;
 const EXPIRY_ALERT_WINDOW_DAYS = window.EXPIRY_ALERT_WINDOW_DAYS || 30;
+const APP_VERSION = "v4.1.4"; // <- ONLY place to bump when releasing
+window.VAULT_VERSION = APP_VERSION;
+
 
 function createEmptyAlertConfig() {
   return { alertEmail: "", emailjsServiceId: "", emailjsTemplateId: "", emailjsPublicKey: "" };
@@ -56,9 +59,41 @@ const STORAGE_KEYS = {
   IDLE_MIN: "sv_idle_lock_min_v1",
   SHIELD: "sv_privacy_shield_v1"
 };
+const TRANSFER_REDEEMED_KEY = "sv_redeemed_transfers_v1";
+const redeemedTransferCodes = new Set(safeLocalGet(TRANSFER_REDEEMED_KEY, []));
+const issuedTransferCodes = new Map();
 
+function createOneTimeTransferPayload(item) {
+  const codeId = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const envelope = {
+    v: 1,
+    ns: state.ns,
+    codeId,
+    itemId: item.id,
+    ownerId: item.ownerId,
+    exp: Date.now() + 5 * 60 * 1000,
+    oneTime: true
+  };
+  issuedTransferCodes.set(codeId, envelope);
+  return { codeId, raw: JSON.stringify(envelope) };
+}
+
+function markTransferRedeemed(codeId) {
+  if (!codeId || redeemedTransferCodes.has(codeId)) return false;
+  redeemedTransferCodes.add(codeId);
+  safeLocalSet(TRANSFER_REDEEMED_KEY, Array.from(redeemedTransferCodes).slice(-300));
+  return true;
+}
 const savedIdleMin = Number(safeLocalGet(STORAGE_KEYS.IDLE_MIN, window.DEFAULT_IDLE_LOCK_MINUTES || 5));
+const MAX_DECRYPTION_CACHE = 250;
 const decryptionCache = new Map();
+function setDecryptionCache(key, val) {
+  if (decryptionCache.size >= MAX_DECRYPTION_CACHE) {
+    const oldestKey = decryptionCache.keys().next().value;
+    if (oldestKey !== undefined) decryptionCache.delete(oldestKey);
+  }
+  decryptionCache.set(key, val);
+}
 const hibpResults = new Map();
 
 const state = {
@@ -243,7 +278,7 @@ let activeQrPayload = "";
 let activeQrCopyValue = "";
 let activeQrSensitive = false;
 let activeQrRevealed = false;
-
+let pendingQrRenderSpec = null;
 function escapeWifiQrField(str = "") {
   return String(str).replace(/([\\;,:"])/g, "\\$1");
 }
@@ -275,11 +310,15 @@ function closeQrTransferModal() {
   activeQrCopyValue = "";
   activeQrSensitive = false;
   activeQrRevealed = false;
+  pendingQrRenderSpec = null;
+  document.getElementById("qr-shield-gate")?.classList.add("hidden");
+  document.getElementById("qr-transfer-canvas")?.parentElement?.classList.remove("hidden");
   const canvasBox = document.getElementById("qr-transfer-canvas");
   if (canvasBox) canvasBox.innerHTML = "";
   const previewEl = document.getElementById("qr-modal-preview");
   if (previewEl) previewEl.textContent = "";
-  qrModal?.classList.add("hidden");
+  if (typeof stopQrScanner === "function") stopQrScanner();
+  qrModal?.classList.add("hidden")
 }
 
 function openQrTransferModal({ title, subtitle, qrText, copyText = qrText, sensitive = false }) {
@@ -298,14 +337,27 @@ function openQrTransferModal({ title, subtitle, qrText, copyText = qrText, sensi
   document.getElementById("qr-modal-title").textContent = title || "QR Transfer";
   document.getElementById("qr-modal-subtitle").textContent = subtitle || "Scan with phone camera";
   const canvasBox = document.getElementById("qr-transfer-canvas");
+  const gateBox = document.getElementById("qr-shield-gate");
   canvasBox.innerHTML = "";
+  pendingQrRenderSpec = null;
 
-  try {
-    const level = text.length > 700 && window.QRCode?.CorrectLevel ? window.QRCode.CorrectLevel.L : window.QRCode?.CorrectLevel?.M;
-    new QRCode(canvasBox, { text, width: 200, height: 200, correctLevel: level });
-  } catch {
-    showToast("Could not render QR code for this payload.", "error");
-    return;
+  const renderNow = () => {
+    try {
+      const level = text.length > 700 && window.QRCode?.CorrectLevel ? window.QRCode.CorrectLevel.L : window.QRCode?.CorrectLevel?.M;
+      new QRCode(canvasBox, { text, width: 200, height: 200, correctLevel: level });
+      gateBox?.classList.add("hidden");
+      canvasBox.parentElement?.classList.remove("hidden");
+    } catch {
+      showToast("Could not render QR code for this payload.", "error");
+    }
+  };
+
+  if (state.privacyShield && sensitive) {
+    pendingQrRenderSpec = renderNow;
+    canvasBox.parentElement?.classList.add("hidden");
+    gateBox?.classList.remove("hidden");
+  } else {
+    renderNow();
   }
 
   updateQrPreviewDisplay();
@@ -348,10 +400,19 @@ function openItemFieldQr(item, field, noteIdx = -1) {
 document.getElementById("close-qr-modal").addEventListener("click", closeQrTransferModal);
 document.getElementById("qr-modal-done-btn").addEventListener("click", closeQrTransferModal);
 qrModal.addEventListener("click", (e) => { if (e.target === qrModal) closeQrTransferModal(); });
+
 document.getElementById("qr-toggle-preview-btn").addEventListener("click", () => {
   activeQrRevealed = !activeQrRevealed;
   updateQrPreviewDisplay();
 });
+
+document.getElementById("qr-generate-gated-btn")?.addEventListener("click", () => {
+  if (typeof pendingQrRenderSpec === "function") {
+    pendingQrRenderSpec();
+    pendingQrRenderSpec = null;
+  }
+});
+
 document.getElementById("qr-modal-copy-btn").addEventListener("click", async () => {
   if (activeQrCopyValue) await copyTextToClipboard(activeQrCopyValue);
 });
@@ -552,13 +613,13 @@ async function decodeVaultRecordFromStorage(rawItem) {
           notesList: Array.isArray(dec.notesList) ? dec.notesList : [],
           notes: dec.notes || ""
         };
-        decryptionCache.set(cacheKey, payload);
+        setDecryptionCache(cacheKey, payload);
         return { ...rawItem, ...payload };
       }
     } catch {}
   }
   const lockedPayload = { _lockedByOtherKey: true, notesList: [{ label: isShared ? "Key Sync" : "E2EE", text: isShared ? "Owner needs to re-save shared entry." : "Protected by owner's private vault key." }] };
-  decryptionCache.set(cacheKey, lockedPayload);
+  setDecryptionCache(cacheKey, lockedPayload);
   return { ...rawItem, ...lockedPayload };
 }
 
@@ -1046,6 +1107,22 @@ async function startFirestoreListeners() {
         }, () => {});
     state.unsubs.push(unsubUsers);
 
+    // P-09: Live shared_vault_key listener for active sessions
+    state.unsubs.push(
+      onSnapshot(sharedKeyRef, async snap => {
+        if (!snap.exists() || !snap.data()?.key) return;
+        const nextKey = snap.data().key;
+        if (nextKey !== state.sharedVaultKey) {
+          state.sharedVaultKey = nextKey;
+          decryptionCache.clear();
+          if (!state.isVaultLocked) {
+            state.items = await hydrateItemsMap(state.rawItems);
+            refreshAllViews();
+          }
+        }
+      }, () => {})
+    );
+
     if (isAdminSession) {
       state.unsubs.push(onSnapshot(itemsRef, async snap => {
         const fresh = {}; snap.forEach(d => { fresh[d.id] = d.data(); });
@@ -1337,7 +1414,42 @@ document.addEventListener("drop", async (e) => {
   const visibleIds = getCurrentlyVisibleVaultIds(), fromIdx = visibleIds.indexOf(state.draggedCardId), toIdx = visibleIds.indexOf(target.dataset.cardId);
   if (fromIdx > -1 && toIdx > -1) { const [moved] = visibleIds.splice(fromIdx, 1); visibleIds.splice(toIdx, 0, moved); await applyReorderedVisibleIds(visibleIds); }
 });
+let holdTimer = null;
+function clearCardTransferOverlays() {
+  document.querySelectorAll(".card-transfer-overlay").forEach(el => {
+    const card = el.closest(".vault-arrangeable-card");
+    if (card) Array.from(card.children).forEach(ch => ch.classList.remove("card-transfer-blur"));
+    el.remove();
+  });
+}
 
+document.addEventListener("pointerdown", (e) => {
+  if (state.arrangeMode || state.isVaultLocked || e.target.closest(".no-copy")) return;
+  const card = e.target.closest(".vault-arrangeable-card");
+  if (!card || e.target.closest(".card-transfer-overlay")) {
+    if (!e.target.closest(".card-transfer-overlay")) clearCardTransferOverlays();
+    return;
+  }
+  const cardId = card.dataset.cardId;
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => {
+    clearCardTransferOverlays();
+    card.classList.add("relative");
+    Array.from(card.children).forEach(ch => ch.classList.add("card-transfer-blur"));
+    const overlay = document.createElement("div");
+    overlay.className = "card-transfer-overlay";
+    overlay.innerHTML = `<button type="button" data-transfer-card-id="${escapeHTML(cardId)}" class="transfer-qr-trigger px-4 py-2 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-bold text-xs shadow-xl transition">[Transfer]</button>`;
+    card.appendChild(overlay);
+  }, 3000);
+});
+
+["pointerup", "pointercancel", "pointerleave"].forEach(evt => {
+  document.addEventListener(evt, () => { clearTimeout(holdTimer); }, { passive: true });
+});
+document.addEventListener("dragstart", () => {
+  clearTimeout(holdTimer);
+  clearCardTransferOverlays();
+});
 // --- RENDERING ---
 function escapeHTML(str = "") { return String(str).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
 
@@ -1483,8 +1595,7 @@ function buildItemCardHTML(item, isAdminInspector = false, cardIdx = -1, totalVi
     const siteHref = sanitizeHttpUrl(item.website);
     bodyBlock = `<div class="space-y-1.5 text-xs">
       ${item.website ? `<div data-copy="${escapeHTML(item.website)}" title="Tap to copy website" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">Site:</span><div class="flex items-center gap-1.5 min-w-0"><span class="text-saffron-400 truncate">${escapeHTML(item.website)}</span>${siteHref ? `<button type="button" data-qr-item-id="${escapeHTML(item.id)}" data-qr-field="website" class="qr-open-btn no-copy shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-saffron-500 hover:text-black text-saffron-400 font-mono transition" title="Show Website QR">QR</button><a href="${escapeHTML(siteHref)}" target="_blank" rel="noopener" class="no-copy shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Open</a>` : ""}</div></div>` : ""}
-      ${item.username ? `<div data-copy="${escapeHTML(item.username)}" title="Tap to copy ID" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">ID:</span><span class="font-mono text-zinc-200 truncate min-w-0">${escapeHTML(item.username)}</span></div>` : ""}
-      ${item.password ? `<div data-copy="${escapeHTML(item.password)}" title="Tap to copy password" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">Pass:</span><div class="flex items-center gap-1.5 shrink-0"><span class="font-mono text-zinc-200 pass-mask" data-real="${escapeHTML(item.password)}">••••••••</span><button type="button" class="reveal-btn no-copy text-[10px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Show</button><button type="button" data-qr-item-id="${escapeHTML(item.id)}" data-qr-field="password" class="qr-open-btn no-copy text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-saffron-500 hover:text-black text-saffron-400 font-mono transition" title="Transfer Password via QR">QR</button></div></div>` : ""}
+      ${item.username ? `<div data-copy="${escapeHTML(item.username)}" title="Tap to copy ID" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">ID:</span><span class="font-mono text-zinc-200 truncate min-w-0">${escapeHTML(item.username)}</span></div>` : ""}      ${item.password ? `<div data-copy="${escapeHTML(item.password)}" title="Tap to copy password" class="${tapClass} flex items-center justify-between gap-2 bg-obsidian-950 border border-zinc-800/90 rounded-xl px-2.5 py-2"><span class="text-zinc-500 shrink-0">Pass:</span><div class="flex items-center gap-1.5 shrink-0"><span class="font-mono text-zinc-200 pass-mask" data-real="${escapeHTML(item.password)}">••••••••</span><button type="button" class="reveal-btn no-copy text-[10px] px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300">Show</button><button type="button" data-qr-item-id="${escapeHTML(item.id)}" data-qr-field="password" class="qr-open-btn no-copy text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-saffron-500 hover:text-black text-saffron-400 font-mono transition" title="Transfer Password via QR">QR</button></div></div>` : ""}
       ${item.totpSecret ? `<div data-totp-item-id="${escapeHTML(item.id)}" data-copy="" title="Tap to copy 6-digit 2FA code" class="${tapClass} bg-obsidian-950 border border-saffron-500/30 rounded-xl px-2.5 py-2 space-y-1.5"><div class="flex items-center justify-between gap-2"><span class="text-zinc-500 shrink-0">2FA:</span><div class="flex items-center gap-2"><span class="totp-code-display font-mono font-semibold text-sm tracking-widest text-saffron-400">--- ---</span><span class="totp-secs-display font-mono text-[10px] text-zinc-400 w-6 text-right">30s</span></div></div><div class="h-1 w-full rounded-full bg-zinc-800 overflow-hidden"><div class="totp-progress-bar h-full rounded-full bg-saffron-500" style="width:100%"></div></div></div>` : ""}
     </div>`;
   } else if (item.type === "wifi") {
@@ -1563,7 +1674,23 @@ document.addEventListener("keydown", (e) => {
 
 document.addEventListener("click", async (e) => {
   if (state.isVaultLocked) return;
-
+  
+const transferBtn = e.target.closest(".transfer-qr-trigger");
+  if (transferBtn) {
+    const item = state.items[transferBtn.dataset.transferCardId];
+    clearCardTransferOverlays();
+    if (!item) return;
+    const { codeId, raw } = createOneTimeTransferPayload(item);
+    openQrTransferModal({
+      title: item.title,
+      subtitle: `One-Time Transfer QR (${codeId}) • Expires in 5m`,
+      qrText: raw,
+      copyText: raw,
+      sensitive: Boolean(item.sensitive || item.password || item.wifiPassword)
+    });
+    return;
+  }
+  
   const qrBtn = e.target.closest(".qr-open-btn");
   if (qrBtn) {
     const item = state.items[qrBtn.dataset.qrItemId];
@@ -1681,6 +1808,161 @@ const searchInputEl = document.getElementById("search-input"), clearSearchBtn = 
 searchInputEl.addEventListener("input", (e) => { state.searchQuery = e.target.value; clearSearchBtn.classList.toggle("hidden", !state.searchQuery); renderVault(); });
 clearSearchBtn.addEventListener("click", () => { searchInputEl.value = ""; state.searchQuery = ""; clearSearchBtn.classList.add("hidden"); renderVault(); searchInputEl.focus(); });
 
+// Camera Scanner + Shared Redeem Function
+const qrScannerModal = document.getElementById("qr-scanner-modal");
+const qrScannerVideo = document.getElementById("qr-scanner-video");
+const qrScanStatus = document.getElementById("qr-scan-status");
+const qrVideoWrap = document.getElementById("qr-video-wrap");
+const qrManualInput = document.getElementById("qr-manual-paste-input");
+
+let qrScanStream = null;   // Active MediaStream from rear camera
+let qrScanRafId = null;    // requestAnimationFrame loop ID
+let qrScanBusy = false;    // Prevents double-firing on consecutive frames
+
+// Stops camera tracks, cancels scan loop, and hides modal
+function stopQrScanner() {
+  if (qrScanRafId) { cancelAnimationFrame(qrScanRafId); qrScanRafId = null; }
+  if (qrScanStream) {
+    qrScanStream.getTracks().forEach(t => t.stop());
+    qrScanStream = null;
+  }
+  if (qrScannerVideo) qrScannerVideo.srcObject = null;
+  qrScanBusy = false;
+  qrScannerModal?.classList.add("hidden");
+}
+
+// Validates, atomically claims (local + Firestore transaction), and imports the entry
+async function redeemTransferPayload(rawInput) {
+  const clean = String(rawInput || "").trim();
+  if (!clean || !state.currentUser || state.isVaultLocked) return;
+
+  try {
+    const env = JSON.parse(clean);
+    if (!env?.codeId || !env?.itemId) {
+      showToast("Invalid transfer QR.", "error");
+      return;
+    }
+    if (env.exp && Date.now() > env.exp) {
+      showToast("Transfer QR expired.", "error");
+      return;
+    }
+    // 1. Local single-use check
+    if (!markTransferRedeemed(env.codeId)) {
+      showToast("Already redeemed — re-scanning is blocked.", "error");
+      return;
+    }
+    // 2. Atomic Firestore transaction (blocks two devices racing on the same codeId)
+    if (state.cloudEnabled && state.db) {
+      try {
+        const codeRef = doc(state.db, "saffron_vault", state.ns, "transfer_codes", env.codeId);
+        const claimed = await runTransaction(state.db, async (tx) => {
+          const snap = await tx.get(codeRef);
+          if (snap.exists() && snap.data()?.redeemed) return false;
+          tx.set(codeRef, {
+            codeId: env.codeId,
+            itemId: env.itemId,
+            ownerId: env.ownerId || "",
+            redeemed: true,
+            redeemedBy: state.currentUser.userId,
+            redeemedAt: new Date().toISOString()
+          });
+          return true;
+        });
+        if (!claimed) {
+          showToast("Already redeemed on another device — re-scan blocked.", "error");
+          return;
+        }
+      } catch {
+        showToast("Could not verify one-time code with cloud ledger.", "error");
+        return;
+      }
+    }
+    // 3. Locate & clone source entry into the recipient's private vault
+    const sourceItem = state.items[env.itemId];
+    if (!sourceItem) {
+      showToast(`Target entry (${env.itemId}) not accessible in this vault.`, "error");
+      return;
+    }
+    const importedId = `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const now = new Date().toISOString();
+    const copyRecord = {
+      ...sourceItem,
+      id: importedId,
+      ownerId: state.currentUser.userId,
+      shareMode: "private",
+      sharedWith: [],
+      createdAt: now,
+      updatedAt: now
+    };
+    const encRecord = await encodeVaultRecordForStorage(copyRecord);
+    state.items[importedId] = copyRecord;
+    state.rawItems[importedId] = encRecord;
+    await recordDelta("ADD", "items", importedId, encRecord, `Imported via 1x QR (${env.codeId})`);
+    refreshAllViews();
+    showToast(`Imported "${copyRecord.title}" (one-time code consumed).`, "success");
+  } catch {
+    showToast("Could not parse transfer QR payload.", "error");
+  }
+}
+
+// Opens rear camera if supported; gracefully falls back to paste box otherwise
+async function startQrCameraScan() {
+  if (!navigator.mediaDevices?.getUserMedia || !("BarcodeDetector" in window)) {
+    qrVideoWrap?.classList.add("hidden");
+    qrScanStatus.textContent = "Camera QR scan unavailable — paste code below.";
+    return;
+  }
+  qrVideoWrap?.classList.remove("hidden");
+  qrScanStatus.textContent = "Point camera at a transfer QR...";
+  try {
+    qrScanStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment" },
+      audio: false
+    });
+    qrScannerVideo.srcObject = qrScanStream;
+    await qrScannerVideo.play();
+    const detector = new BarcodeDetector({ formats: ["qr_code"] });
+
+    const scanFrame = async () => {
+      if (!qrScanStream || qrScanBusy) return;
+      try {
+        const codes = await detector.detect(qrScannerVideo);
+        if (codes.length && codes[0].rawValue) {
+          qrScanBusy = true;
+          const val = codes[0].rawValue;
+          stopQrScanner();
+          await redeemTransferPayload(val);
+          return;
+        }
+      } catch {}
+      qrScanRafId = requestAnimationFrame(scanFrame);
+    };
+    qrScanRafId = requestAnimationFrame(scanFrame);
+  } catch {
+    qrVideoWrap?.classList.add("hidden");
+    qrScanStatus.textContent = "Camera blocked — paste transfer code below.";
+  }
+}
+
+// Open scanner modal when tapping [QR] next to + New Entry
+document.getElementById("scan-transfer-qr-btn")?.addEventListener("click", () => {
+  if (!state.currentUser || state.isVaultLocked) return;
+  qrManualInput.value = "";
+  qrScannerModal.classList.remove("hidden");
+  startQrCameraScan();
+});
+
+// Close handlers (X button and backdrop click)
+document.getElementById("close-qr-scanner-modal")?.addEventListener("click", stopQrScanner);
+qrScannerModal?.addEventListener("click", (e) => { if (e.target === qrScannerModal) stopQrScanner(); });
+
+// Manual paste fallback inside the modal
+document.getElementById("qr-manual-redeem-btn")?.addEventListener("click", async () => {
+  const val = qrManualInput.value.trim();
+  if (!val) return;
+  stopQrScanner();
+  await redeemTransferPayload(val);
+});
 // --- ENTRY MODAL (PASSWORD HISTORY, WI-FI, EXPIRY, NOTES, TAGS, 2FA, EXPIRING SHARES) ---
 const notesListContainer = document.getElementById("notes-list-container");
 function renderNoteInputs(notesArray = [{ label: "#1", text: "" }]) {
@@ -2163,6 +2445,47 @@ document.getElementById("admin-delete-all-data-btn").addEventListener("click", a
   refreshAllViews(); showToast(`Purged all ${all.length} entries.`, "success");
 });
 
+// P-08: Admin Shared-Key Rotation
+document.getElementById("rotate-shared-key-btn")?.addEventListener("click", async () => {
+  if (!hasAdminPrivileges() || !state.cloudEnabled || !state.db) {
+    showToast("Admin login & Firestore required.", "error");
+    return;
+  }
+  const sharedItems = Object.values(state.items).filter(
+    i => (i.shareMode === "all" || i.shareMode === "specific") && !i._lockedByOtherKey
+  );
+  if (!(await requireAdminActionAuth(`Rotate shared vault key & re-encrypt ${sharedItems.length} shared entry/entries`))) return;
+  if (!(await askConfirmation("Rotate Shared Key?", `Generate a new 256-bit shared key and re-encrypt ${sharedItems.length} shared entry/entries? Recommended after removing a user.`, "Rotate Key"))) return;
+
+  const btn = document.getElementById("rotate-shared-key-btn");
+  btn.disabled = true; btn.textContent = "Rotating...";
+  try {
+    const newKey = bytesToBase64(crypto.getRandomValues(new Uint8Array(32)));
+    await setDoc(doc(state.db, "saffron_vault", state.ns, "settings", "shared_vault_key"), {
+      key: newKey,
+      rotatedAt: new Date().toISOString(),
+      rotatedBy: state.currentUser.userId
+    });
+    decryptionCache.clear();
+    state.sharedVaultKey = newKey;
+    for (const item of sharedItems) {
+      const enc = await encodeVaultRecordForStorage(item, newKey);
+      state.rawItems[item.id] = enc;
+      await updateDoc(doc(state.db, "saffron_vault", state.ns, "items", item.id), {
+        encryptedSecrets: enc.encryptedSecrets,
+        updatedAt: new Date().toISOString()
+      });
+    }
+    await recordDelta("UPDATE", "settings", "shared_vault_key", { rotatedBy: state.currentUser.userId, count: sharedItems.length }, `Rotated shared key (${sharedItems.length} item(s))`);
+    refreshAllViews();
+    showToast(`Shared key rotated & ${sharedItems.length} entry/entries re-encrypted!`, "success");
+  } catch (err) {
+    showToast(`Key rotation failed: ${err?.message || err?.code}`, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Rotate Shared Key";
+  }
+});
+
 // --- BACKUP / RESTORE ---
 function downloadJSON(filename, obj) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }));
@@ -2210,9 +2533,17 @@ async function sha256Hex(str) {
   return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
 }
 
-function extractRemoteVersion(html) {
-  const m = html.match(/window\.VAULT_VERSION\s*=\s*["']([^"']+)["']/);
+function extractRemoteAppVersion(jsSource) {
+  const m = jsSource.match(/const\s+APP_VERSION\s*=\s*["']([^"']+)["']/);
   return m ? m[1] : null;
+}
+
+function syncVersionBadges(versionOverride = null) {
+  const ver = String(versionOverride || APP_VERSION).trim();
+  window.VAULT_VERSION = ver;
+  document.querySelectorAll(".version-check-btn").forEach(btn => {
+    if (!btn.disabled) btn.textContent = ver;
+  });
 }
 
 async function fetchLiveBundleSignature() {
@@ -2226,7 +2557,7 @@ async function fetchLiveBundleSignature() {
   return {
     pageUrl,
     hash: await sha256Hex(`${htmlText}\n---\n${cssText}\n---\n${jsText}`),
-    version: extractRemoteVersion(htmlText)
+    version: extractRemoteAppVersion(jsText)
   };
 }
 
@@ -2234,7 +2565,7 @@ async function captureBuildBaseline() {
   if (window.location.protocol === "file:") return;
   try {
     const sig = await fetchLiveBundleSignature();
-    baselineBundleHash = (sig.version && sig.version !== window.VAULT_VERSION) ? "__STALE__" : sig.hash;
+    baselineBundleHash = (sig.version && sig.version !== APP_VERSION) ? "__STALE__" : sig.hash;
   } catch {}
 }
 
@@ -2247,45 +2578,105 @@ async function checkAndReloadIfChanged() {
 
   isCheckingUpdate = true;
   const badges = document.querySelectorAll(".version-check-btn");
-  badges.forEach(b => { b.disabled = true; b.textContent = "Checking..."; });
+  const clickedBtn = document.activeElement?.closest?.(".version-check-btn") || null;
+  badges.forEach(b => {
+    b.disabled = true;
+    if (!clickedBtn || b === clickedBtn) b.textContent = "Checking...";
+  });
 
   try {
     const sig = await fetchLiveBundleSignature();
-    const versionChanged = Boolean(sig.version && sig.version !== window.VAULT_VERSION);
+    const versionChanged = Boolean(sig.version && sig.version !== APP_VERSION);
     const contentChanged = Boolean(baselineBundleHash && sig.hash !== baselineBundleHash);
 
     if (versionChanged || contentChanged) {
       const label = versionChanged ? ` (${sig.version})` : "";
+      if (sig.version) syncVersionBadges(sig.version);
       showToast(`Update detected${label} — reloading...`, "success");
       await Promise.allSettled([
         fetch(sig.pageUrl, { cache: "reload" }),
         fetch("./styles.css", { cache: "reload" }),
         fetch("./app.js", { cache: "reload" })
       ]);
-      setTimeout(() => window.location.reload(), 350);
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("sv_reload", String(Date.now()));
+      setTimeout(() => window.location.replace(nextUrl.toString()), 350);
       return;
     }
 
     if (!baselineBundleHash) baselineBundleHash = sig.hash;
-    showToast(`No changes found — already on ${window.VAULT_VERSION}`, "info");
+    showToast(`No changes found — already on ${APP_VERSION}`, "info");
   } catch {
     showToast("Could not check for updates right now.", "error");
   } finally {
     isCheckingUpdate = false;
-    badges.forEach(b => {
-      b.disabled = false;
-      b.textContent = window.VAULT_VERSION || "v4.1.2";
-    });
+    syncVersionBadges(APP_VERSION);
+    badges.forEach(b => { b.disabled = false; });
   }
 }
+
+// ambient pointer glow tracker
+const pointerGlowEl = document.createElement("div");
+pointerGlowEl.id = "pointer-glow-layer";
+pointerGlowEl.className = "pointer-glow-layer";
+pointerGlowEl.setAttribute("aria-hidden", "true");
+document.body.prepend(pointerGlowEl);
+
+let glowTargetX = -999;
+let glowTargetY = -999;
+let glowCurrentX = -999;
+let glowCurrentY = -999;
+let glowRafId = null;
+let glowVisible = false;
+
+function setGlowActive(active) {
+  glowVisible = Boolean(active);
+  pointerGlowEl.classList.toggle("is-active", glowVisible);
+}
+
+function tickPointerGlow() {
+  glowRafId = null;
+  if (!glowVisible || state.isVaultLocked || state.arrangeMode) {
+    pointerGlowEl.classList.remove("is-active");
+    return;
+  }
+
+  glowCurrentX += (glowTargetX - glowCurrentX) * 0.18;
+  glowCurrentY += (glowTargetY - glowCurrentY) * 0.18;
+  pointerGlowEl.style.setProperty("--glow-x", `${glowCurrentX.toFixed(1)}px`);
+  pointerGlowEl.style.setProperty("--glow-y", `${glowCurrentY.toFixed(1)}px`);
+
+  if (Math.abs(glowTargetX - glowCurrentX) > 0.5 || Math.abs(glowTargetY - glowCurrentY) > 0.5) {
+    glowRafId = requestAnimationFrame(tickPointerGlow);
+  }
+}
+
+window.addEventListener("pointermove", (e) => {
+  if (e.pointerType !== "mouse" || state.isVaultLocked || state.arrangeMode) {
+    setGlowActive(false);
+    return;
+  }
+  glowTargetX = e.clientX;
+  glowTargetY = e.clientY;
+  if (glowCurrentX < -500) {
+    glowCurrentX = glowTargetX;
+    glowCurrentY = glowTargetY;
+  }
+  if (!glowVisible) setGlowActive(true);
+  if (!glowRafId) glowRafId = requestAnimationFrame(tickPointerGlow);
+}, { passive: true });
+
+document.addEventListener("pointerleave", () => setGlowActive(false));
+window.addEventListener("blur", () => setGlowActive(false));
+document.addEventListener("dragstart", () => setGlowActive(false));
 
 // --- BOOT ---
 state.deltas = safeLocalGet(STORAGE_KEYS.DELTAS, []);
 state.securityAlerts = safeLocalGet(STORAGE_KEYS.ALERTS_LOG, []);
 document.querySelectorAll(".version-check-btn").forEach(btn => {
-  btn.textContent = window.VAULT_VERSION || "v4.1.2";
   btn.addEventListener("click", checkAndReloadIfChanged);
 });
+syncVersionBadges(APP_VERSION);
 
 syncIdleSettingsUI();
 syncPrivacyShieldUI();

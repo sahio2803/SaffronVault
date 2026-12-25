@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>SaffronVault v4.1.2 — Secure Encrypted Vault</title>
+  <title>SaffronVault v4.1.4 — Secure Encrypted Vault</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -47,7 +47,7 @@
     };
     window.VAULT_NAMESPACE = "saffron-vault-prod";
     window.VAULT_AUTH_DOMAIN = "saffronvault.local";
-    window.VAULT_VERSION = "v4.1.2";
+    window.VAULT_VERSION = "#overRide";
     window.TRASH_RETENTION_DAYS = 30;
     window.MAX_LOGIN_ATTEMPTS = 5;
     window.LOCKOUT_DURATION_MS = 15 * 60 * 1000;
@@ -105,6 +105,13 @@
         <div id="qr-transfer-canvas" class="qr-canvas-frame"></div>
       </div>
 
+      <div id="qr-shield-gate" class="hidden bg-obsidian-950 border border-sky-500/40 rounded-2xl p-5 text-center space-y-2.5">
+        <p class="text-xs text-sky-200 font-medium">Privacy Shield is ON — QR generation is paused.</p>
+        <button id="qr-generate-gated-btn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500 hover:text-black border border-sky-400/50 text-sky-300 font-semibold text-xs transition">
+          <span>&#128065; Tap to generate QR</span>
+        </button>
+      </div>
+
       <div class="bg-obsidian-950 border border-zinc-800 rounded-xl p-3 space-y-1.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Encoded Payload</span>
@@ -116,6 +123,33 @@
       <div class="flex gap-2">
         <button id="qr-modal-copy-btn" type="button" class="flex-1 py-2.5 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-xs transition">Copy Value</button>
         <button id="qr-modal-done-btn" type="button" class="px-4 py-2.5 rounded-xl border border-zinc-800 hover:border-zinc-700 text-xs text-zinc-300 hover:text-white transition">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scan One-Time Transfer QR Modal -->
+  <div id="qr-scanner-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-sm card-surface border border-saffron-500/40 rounded-2xl p-5 shadow-2xl space-y-4 saffron-glow">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3 class="text-base font-bold text-white">Scan Transfer QR</h3>
+          <p id="qr-scan-status" class="text-[11px] font-mono text-saffron-400 mt-0.5">Starting camera...</p>
+        </div>
+        <button id="close-qr-scanner-modal" type="button" class="text-zinc-400 hover:text-white text-xl leading-none px-1">&times;</button>
+      </div>
+
+      <div id="qr-video-wrap" class="relative overflow-hidden rounded-2xl bg-black border border-zinc-800 aspect-square flex items-center justify-center">
+        <video id="qr-scanner-video" playsinline muted class="w-full h-full object-cover"></video>
+        <div class="pointer-events-none absolute inset-6 border-2 border-saffron-500/70 rounded-xl"></div>
+      </div>
+
+      <div class="space-y-2 pt-1 border-t border-zinc-800/80">
+        <label for="qr-manual-paste-input" class="block text-[11px] text-zinc-400">Or paste transfer code payload</label>
+        <div class="flex gap-2">
+          <input id="qr-manual-paste-input" type="text" placeholder='{"v":1,"codeId":"tr_..."}'
+            class="flex-1 min-w-0 bg-obsidian-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-saffron-500" />
+          <button id="qr-manual-redeem-btn" type="button" class="shrink-0 px-3.5 py-2 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-xs transition">Redeem</button>
+        </div>
       </div>
     </div>
   </div>
@@ -267,7 +301,7 @@
         <span id="client-ip-badge" class="font-mono">IP: detecting...</span>
         <div class="flex items-center gap-2 font-mono shrink-0">
           <button id="login-version-badge" type="button" title="Check for updates and reload if changed"
-            class="version-check-btn px-2 py-0.5 rounded-md bg-saffron-500/15 hover:bg-saffron-500/30 text-saffron-400 border border-saffron-500/30 hover:border-saffron-500/60 font-semibold cursor-pointer transition">v4.1.2</button>
+            class="version-check-btn px-2 py-0.5 rounded-md bg-saffron-500/15 hover:bg-saffron-500/30 text-saffron-400 border border-saffron-500/30 hover:border-saffron-500/60 font-semibold cursor-pointer transition">#Error</button>
           <span class="text-zinc-400">safronvault</span>
         </div>
       </div>
@@ -286,7 +320,7 @@
           </div>
           <span class="font-bold text-sm tracking-tight text-white">Saffron<span class="text-saffron-500">Vault</span></span>
           <button id="app-version-badge" type="button" title="Check for updates and reload if changed"
-            class="version-check-btn px-2 py-0.5 text-[10px] font-mono rounded-full bg-zinc-950 hover:bg-saffron-500/15 text-zinc-400 hover:text-saffron-400 border border-zinc-800 hover:border-saffron-500/50 cursor-pointer transition">v4.1.2</button>
+            class="version-check-btn px-2 py-0.5 text-[10px] font-mono rounded-full bg-zinc-950 hover:bg-saffron-500/15 text-zinc-400 hover:text-saffron-400 border border-zinc-800 hover:border-saffron-500/50 cursor-pointer transition">#Error</button>
           <span id="role-badge" class="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-full bg-saffron-500/15 text-saffron-400 border border-saffron-500/30">USER</span>
         </div>
 
@@ -381,6 +415,9 @@
             </button>
             <button id="add-item-btn" type="button" class="whitespace-nowrap px-4 py-2 rounded-xl bg-saffron-500 hover:bg-saffron-400 text-black font-semibold text-xs flex items-center gap-1.5 transition shadow-md shadow-saffron-500/20">
               <span>+ New Entry</span>
+            </button>
+            <button id="scan-transfer-qr-btn" type="button" title="Scan one-time transfer QR" class="whitespace-nowrap px-3 py-2 rounded-xl bg-obsidian-950 hover:border-saffron-500 border border-zinc-700 text-xs font-mono font-semibold text-saffron-400 transition">
+              QR
             </button>
           </div>
         </div>
@@ -659,7 +696,10 @@
       <div class="card-surface border border-zinc-800 rounded-2xl p-5">
         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h3 class="text-sm font-bold text-white">Registered Users & Security Status</h3>
-          <button id="delete-all-users-btn" type="button" class="px-3 py-1.5 rounded-lg bg-red-950/50 hover:bg-red-900/70 border border-red-900/70 text-[11px] text-red-300 font-semibold transition">Delete All Non-Admin Users & Their Data</button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="rotate-shared-key-btn" type="button" class="px-3 py-1.5 rounded-lg bg-saffron-500/15 hover:bg-saffron-500 hover:text-black border border-saffron-500/40 text-[11px] text-saffron-400 font-semibold transition">Rotate Shared Key</button>
+            <button id="delete-all-users-btn" type="button" class="px-3 py-1.5 rounded-lg bg-red-950/50 hover:bg-red-900/70 border border-red-900/70 text-[11px] text-red-300 font-semibold transition">Delete All Non-Admin Users & Their Data</button>
+          </div>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
