@@ -2615,6 +2615,61 @@ async function checkAndReloadIfChanged() {
   }
 }
 
+// ambient pointer glow tracker
+const pointerGlowEl = document.createElement("div");
+pointerGlowEl.id = "pointer-glow-layer";
+pointerGlowEl.className = "pointer-glow-layer";
+pointerGlowEl.setAttribute("aria-hidden", "true");
+document.body.prepend(pointerGlowEl);
+
+let glowTargetX = -999;
+let glowTargetY = -999;
+let glowCurrentX = -999;
+let glowCurrentY = -999;
+let glowRafId = null;
+let glowVisible = false;
+
+function setGlowActive(active) {
+  glowVisible = Boolean(active);
+  pointerGlowEl.classList.toggle("is-active", glowVisible);
+}
+
+function tickPointerGlow() {
+  glowRafId = null;
+  if (!glowVisible || state.isVaultLocked || state.arrangeMode) {
+    pointerGlowEl.classList.remove("is-active");
+    return;
+  }
+
+  glowCurrentX += (glowTargetX - glowCurrentX) * 0.18;
+  glowCurrentY += (glowTargetY - glowCurrentY) * 0.18;
+  pointerGlowEl.style.setProperty("--glow-x", `${glowCurrentX.toFixed(1)}px`);
+  pointerGlowEl.style.setProperty("--glow-y", `${glowCurrentY.toFixed(1)}px`);
+
+  if (Math.abs(glowTargetX - glowCurrentX) > 0.5 || Math.abs(glowTargetY - glowCurrentY) > 0.5) {
+    glowRafId = requestAnimationFrame(tickPointerGlow);
+  }
+}
+
+window.addEventListener("pointermove", (e) => {
+  if (e.pointerType !== "mouse" || state.isVaultLocked || state.arrangeMode) {
+    setGlowActive(false);
+    return;
+  }
+  glowTargetX = e.clientX;
+  glowTargetY = e.clientY;
+  if (glowCurrentX < -500) {
+    glowCurrentX = glowTargetX;
+    glowCurrentY = glowTargetY;
+  }
+  if (!glowVisible) setGlowActive(true);
+  if (!glowRafId) glowRafId = requestAnimationFrame(tickPointerGlow);
+}, { passive: true });
+
+document.addEventListener("pointerleave", () => setGlowActive(false));
+window.addEventListener("blur", () => setGlowActive(false));
+document.addEventListener("dragstart", () => setGlowActive(false));
+
 // --- BOOT ---
 state.deltas = safeLocalGet(STORAGE_KEYS.DELTAS, []);
 state.securityAlerts = safeLocalGet(STORAGE_KEYS.ALERTS_LOG, []);
