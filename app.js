@@ -7,13 +7,14 @@ import {
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 const THIRTY_DAYS_MS = (window.TRASH_RETENTION_DAYS || 30) * 24 * 60 * 60 * 1000;
-const AUTH_DOMAIN_SUFFIX = window.VAULT_AUTH_DOMAIN || "Already redeemed — re-scanning is blocked.", "error").local";
+const AUTH_DOMAIN_SUFFIX = window.VAULT_AUTH_DOMAIN || "saffronvault.local";
 const MAX_ATTEMPTS = window.MAX_LOGIN_ATTEMPTS || 5;
 const LOCKOUT_MS = window.LOCKOUT_DURATION_MS || (15 * 60 * 1000);
 const PASSWORD_HISTORY_LIMIT = window.PASSWORD_HISTORY_LIMIT || 5;
 const EXPIRY_ALERT_WINDOW_DAYS = window.EXPIRY_ALERT_WINDOW_DAYS || 30;
 const APP_VERSION = "v4.1.4"; // <- ONLY place to bump when releasing
 window.VAULT_VERSION = APP_VERSION;
+
 
 function createEmptyAlertConfig() {
   return { alertEmail: "", emailjsServiceId: "", emailjsTemplateId: "", emailjsPublicKey: "" };
