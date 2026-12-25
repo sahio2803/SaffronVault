@@ -117,3 +117,30 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   backdrop-filter: blur(3px);
   border-radius: 1rem;
 }
+
+/* [ointer tracker */
+
+.pointer-glow-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  background: radial-gradient(
+    320px circle at var(--glow-x, -999px) var(--glow-y, -999px),
+    rgba(255, 119, 0, 0.14),
+    rgba(255, 169, 77, 0.04) 42%,
+    transparent 72%
+  );
+}
+
+.pointer-glow-layer.is-active {
+  opacity: 1;
+}
+
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .pointer-glow-layer {
+    display: none;
+  }
+}
