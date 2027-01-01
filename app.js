@@ -15,15 +15,17 @@ const EXPIRY_ALERT_WINDOW_DAYS = window.EXPIRY_ALERT_WINDOW_DAYS || 30;
 const APP_VERSION = "v4.1.4"; // <- ONLY place to bump when releasing
 window.VAULT_VERSION = APP_VERSION;
 
-
+/** Returns an empty EmailJS/alert configuration object. */
 function createEmptyAlertConfig() {
   return { alertEmail: "", emailjsServiceId: "", emailjsTemplateId: "", emailjsPublicKey: "" };
 }
+/** Maps a handle/user ID to the synthetic auth email used by Firebase Auth. */
 function userIdToAuthEmail(uid) {
   const clean = String(uid || "").trim().toLowerCase();
   if (!clean) return "";
   return clean.includes("@") ? clean : `${clean}@${AUTH_DOMAIN_SUFFIX}`;
 }
+/** Extracts the user handle from a Firebase Auth email. */
 function authEmailToUserId(email) {
   const clean = String(email || "").trim().toLowerCase();
   return clean.includes("@") ? clean.split("@")[0] : clean;
@@ -62,7 +64,7 @@ const STORAGE_KEYS = {
 const TRANSFER_REDEEMED_KEY = "sv_redeemed_transfers_v1";
 const redeemedTransferCodes = new Set(safeLocalGet(TRANSFER_REDEEMED_KEY, []));
 const issuedTransferCodes = new Map();
-
+/** Builds a 5-minute single-use transfer envelope (`tr_*`) for a vault entry. */
 function createOneTimeTransferPayload(item) {
   const codeId = `tr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const envelope = {
@@ -77,7 +79,7 @@ function createOneTimeTransferPayload(item) {
   issuedTransferCodes.set(codeId, envelope);
   return { codeId, raw: JSON.stringify(envelope) };
 }
-
+/** Records a `codeId` in local replay storage; returns false if already used. */
 function markTransferRedeemed(codeId) {
   if (!codeId || redeemedTransferCodes.has(codeId)) return false;
   redeemedTransferCodes.add(codeId);
@@ -174,7 +176,7 @@ function startIdleWatcher() {
     }
   }, 1000);
 }
-
+/** Clears in-memory secrets/cache, stops active QR camera, and shows the lock screen. */
 function lockVault(reason = "Quick Lock") {
   if (!state.currentUser || state.isVaultLocked) return;
   state.isVaultLocked = true;
@@ -309,7 +311,7 @@ function updateQrPreviewDisplay() {
     previewEl.textContent = activeQrCopyValue;
   }
 }
-
+/** Resets QR modal state, stops any active scanner stream, and hides the modal. */
 function closeQrTransferModal() {
   activeQrPayload = "";
   activeQrCopyValue = "";
@@ -323,9 +325,9 @@ function closeQrTransferModal() {
   const previewEl = document.getElementById("qr-modal-preview");
   if (previewEl) previewEl.textContent = "";
   if (typeof stopQrScanner === "function") stopQrScanner();
-  qrModal?.classList.add("hidden")
+  qrModal?.classList.add("hidden");
 }
-
+/** Renders a QR payload or gates sensitive items behind `#qr-shield-gate` when Shield is ON. */
 function openQrTransferModal({ title, subtitle, qrText, copyText = qrText, sensitive = false }) {
   const text = String(qrText || "").trim();
   if (!text) { showToast("Nothing to encode into QR.", "info"); return; }
@@ -548,6 +550,7 @@ async function clearLoginAttemptsForSuccess(uid) {
 const textEncoder = new TextEncoder(), textDecoder = new TextDecoder();
 function bytesToBase64(bytes) { let bin = ""; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); return btoa(bin); }
 function base64ToBytes(b64) { const bin = atob(b64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+/** Derives a non-extractable 256-bit AES-GCM key via PBKDF2-SHA256. */
 async function deriveVaultKey(secret, saltBytes) {
   const km = await crypto.subtle.importKey("raw", textEncoder.encode(secret), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey({ name: "PBKDF2", salt: saltBytes, iterations: 150000, hash: "SHA-256" }, km, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
@@ -565,7 +568,7 @@ async function decryptPayload(encObj, secret) {
   return JSON.parse(textDecoder.decode(buf));
 }
 function getSharedVaultSecret() { return state.sharedVaultKey || `shared:${state.ns}`; }
-
+/** Encrypts sensitive fields into `encryptedSecrets` using shared or private vault key. */
 async function encodeVaultRecordForStorage(record, secretOverride = null) {
   const { _lockedByOtherKey: _omit, ...cleanRecord } = record;
   const isShared = cleanRecord.shareMode === "all" || cleanRecord.shareMode === "specific";
@@ -1033,7 +1036,7 @@ async function initCloudIfConfigured() {
     updateSyncIndicators(false, "Cloud Error", `Status: <span class="text-red-400">Initialization Failed</span><br/>Reason: ${escapeHTML(reason)}`);
   }
 }
-
+/** Loads scoped vault data, provisions/listens to `shared_vault_key`, and attaches snapshots. */
 async function startFirestoreListeners() {
   stopFirestoreListeners();
   if (!state.cloudEnabled || !state.db || !state.auth?.currentUser) return;
@@ -2680,7 +2683,7 @@ async function captureBuildBaseline() {
     baselineBundleHash = (sig.version && sig.version !== APP_VERSION) ? "__STALE__" : sig.hash;
   } catch {}
 }
-
+/** Checks live HTML/CSS/JS signatures & `APP_VERSION`; reloads only when changed. */
 async function checkAndReloadIfChanged() {
   if (isCheckingUpdate) return;
   if (window.location.protocol === "file:") {
