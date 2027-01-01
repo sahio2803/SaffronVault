@@ -1965,13 +1965,120 @@ document.getElementById("qr-manual-redeem-btn")?.addEventListener("click", async
 });
 // --- ENTRY MODAL (PASSWORD HISTORY, WI-FI, EXPIRY, NOTES, TAGS, 2FA, EXPIRING SHARES) ---
 const notesListContainer = document.getElementById("notes-list-container");
+// --- NOTES RE ARRANGER
+const DEFAULT_NOTE_LABEL_RE = /^#\d+$/;
+let draggedNoteRow = null;
+let noteLongPressTimer = null;
+let noteTouchDragActive = false;
+let noteTouchStartY = 0;
+
+function syncDefaultNoteLabels() {
+  const rows = Array.from(notesListContainer.querySelectorAll(".note-row"));
+  rows.forEach((row, idx) => {
+    const lblInput = row.querySelector(".entry-note-label-input");
+    if (!lblInput) return;
+    const cur = lblInput.value.trim();
+    if (!cur || DEFAULT_NOTE_LABEL_RE.test(cur)) {
+      lblInput.value = `#${idx + 1}`;
+      lblInput.placeholder = `#${idx + 1}`;
+    }
+  });
+}
+
+function clearNoteLongPress() {
+  if (noteLongPressTimer) {
+    clearTimeout(noteLongPressTimer);
+    noteLongPressTimer = null;
+  }
+}
+
+function stopNoteTouchDrag() {
+  clearNoteLongPress();
+  noteTouchDragActive = false;
+  notesListContainer.querySelectorAll(".note-row").forEach(r => {
+    r.classList.remove("opacity-80", "ring-1", "ring-saffron-500", "bg-saffron-500/5");
+  });
+  draggedNoteRow = null;
+}
+
 function renderNoteInputs(notesArray = [{ label: "#1", text: "" }]) {
   const list = notesArray.length ? notesArray : [{ label: "#1", text: "" }];
   notesListContainer.innerHTML = list.map((itemObj, idx) => {
-    const lbl = typeof itemObj === "object" ? (itemObj.label || `#${idx + 1}`) : `#${idx + 1}`, txt = typeof itemObj === "object" ? (itemObj.text || "") : String(itemObj || "");
-    return `<div class="note-row flex items-center gap-2"><input type="text" value="${escapeHTML(lbl)}" placeholder="#${idx + 1}" class="entry-note-label-input w-24 shrink-0 bg-obsidian-950/80 border border-zinc-800/80 hover:border-zinc-700 focus:border-saffron-500 rounded-xl px-2 py-1.5 text-[11px] font-mono font-semibold text-saffron-400 focus:outline-none transition" /><textarea rows="1" placeholder="Write note..." class="entry-note-textarea flex-1 min-w-0 bg-obsidian-950 border border-zinc-800 rounded-2xl px-3 py-1.5 text-xs text-white leading-snug focus:outline-none focus:border-saffron-500 resize-y min-h-[34px]">${escapeHTML(txt)}</textarea>${list.length > 1 ? `<button type="button" class="remove-note-row-btn shrink-0 w-6 h-6 rounded-full bg-zinc-900 hover:bg-red-950/60 border border-zinc-800 text-zinc-400 hover:text-red-300 text-xs flex items-center justify-center">&times;</button>` : ""}</div>`;
+    const lbl = typeof itemObj === "object" ? (itemObj.label || `#${idx + 1}`) : `#${idx + 1}`;
+    const txt = typeof itemObj === "object" ? (itemObj.text || "") : String(itemObj || "");
+    return `<div class="note-row flex items-center gap-2 rounded-2xl transition" draggable="true">
+      <button type="button" title="Drag or hold to reorder" aria-label="Reorder note" class="note-drag-handle shrink-0 w-6 h-8 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800 text-zinc-400 hover:text-saffron-400 text-xs font-mono flex items-center justify-center cursor-grab active:cursor-grabbing touch-none select-none">⋮⋮</button>
+      <input type="text" value="${escapeHTML(lbl)}" placeholder="#${idx + 1}" class="entry-note-label-input w-24 shrink-0 bg-obsidian-950/80 border border-zinc-800/80 hover:border-zinc-700 focus:border-saffron-500 rounded-xl px-2 py-1.5 text-[11px] font-mono font-semibold text-saffron-400 focus:outline-none transition" />
+      <textarea rows="1" placeholder="Write note..." class="entry-note-textarea flex-1 min-w-0 bg-obsidian-950 border border-zinc-800 rounded-2xl px-3 py-1.5 text-xs text-white leading-snug focus:outline-none focus:border-saffron-500 resize-y min-h-[34px]">${escapeHTML(txt)}</textarea>
+      ${list.length > 1 ? `<button type="button" class="remove-note-row-btn shrink-0 w-6 h-6 rounded-full bg-zinc-900 hover:bg-red-950/60 border border-zinc-800 text-zinc-400 hover:text-red-300 text-xs flex items-center justify-center">&times;</button>` : ""}
+    </div>`;
   }).join("");
 }
+
+notesListContainer.addEventListener("dragstart", (e) => {
+  const row = e.target.closest(".note-row");
+  if (!row) return;
+  draggedNoteRow = row;
+  row.classList.add("opacity-60");
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", "note-row");
+  }
+});
+
+notesListContainer.addEventListener("dragover", (e) => {
+  if (!draggedNoteRow) return;
+  const target = e.target.closest(".note-row");
+  if (!target || target === draggedNoteRow) return;
+  e.preventDefault();
+  const rect = target.getBoundingClientRect();
+  const before = e.clientY < rect.top + rect.height / 2;
+  notesListContainer.insertBefore(draggedNoteRow, before ? target : target.nextSibling);
+});
+
+notesListContainer.addEventListener("dragend", () => {
+  if (draggedNoteRow) draggedNoteRow.classList.remove("opacity-60");
+  draggedNoteRow = null;
+  syncDefaultNoteLabels();
+});
+
+notesListContainer.addEventListener("touchstart", (e) => {
+  const handle = e.target.closest(".note-drag-handle");
+  const row = e.target.closest(".note-row");
+  if (!handle || !row || e.touches.length !== 1) return;
+  noteTouchStartY = e.touches[0].clientY;
+  clearNoteLongPress();
+  noteLongPressTimer = setTimeout(() => {
+    draggedNoteRow = row;
+    noteTouchDragActive = true;
+    row.classList.add("opacity-80", "ring-1", "ring-saffron-500", "bg-saffron-500/5");
+    if (navigator.vibrate) navigator.vibrate(15);
+  }, 350);
+}, { passive: true });
+
+notesListContainer.addEventListener("touchmove", (e) => {
+  const touch = e.touches[0];
+  if (!touch) return;
+  if (!noteTouchDragActive) {
+    if (Math.abs(touch.clientY - noteTouchStartY) > 10) clearNoteLongPress();
+    return;
+  }
+  e.preventDefault();
+  const elAtPoint = document.elementFromPoint(touch.clientX, touch.clientY);
+  const target = elAtPoint?.closest?.(".note-row");
+  if (target && target !== draggedNoteRow && notesListContainer.contains(target)) {
+    const rect = target.getBoundingClientRect();
+    const before = touch.clientY < rect.top + rect.height / 2;
+    notesListContainer.insertBefore(draggedNoteRow, before ? target : target.nextSibling);
+  }
+}, { passive: false });
+
+notesListContainer.addEventListener("touchend", () => {
+  if (noteTouchDragActive) syncDefaultNoteLabels();
+  stopNoteTouchDrag();
+});
+notesListContainer.addEventListener("touchcancel", stopNoteTouchDrag);
+
 function getCurrentModalNotes() { return Array.from(notesListContainer.querySelectorAll(".note-row")).map((row, idx) => ({ label: row.querySelector(".entry-note-label-input")?.value.trim() || `#${idx + 1}`, text: row.querySelector(".entry-note-textarea")?.value || "" })); }
 document.getElementById("add-note-field-btn").addEventListener("click", () => { const cur = getCurrentModalNotes(); cur.push({ label: `#${cur.length + 1}`, text: "" }); renderNoteInputs(cur); const t = notesListContainer.querySelectorAll(".entry-note-textarea"); if (t.length) t[t.length - 1].focus(); });
 notesListContainer.addEventListener("click", (e) => { const rem = e.target.closest(".remove-note-row-btn"); if (!rem) return; const idx = Array.from(notesListContainer.querySelectorAll(".note-row")).indexOf(rem.closest(".note-row")); const cur = getCurrentModalNotes(); if (idx > -1) cur.splice(idx, 1); renderNoteInputs(cur); });
