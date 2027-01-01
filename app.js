@@ -256,7 +256,12 @@ document.getElementById("unlock-vault-form").addEventListener("submit", async (e
       } catch {}
     }
     state.isVaultLocked = false;
-    state.items = await hydrateItemsMap(state.rawItems);
+    decryptionCache.clear();
+    if (state.cloudEnabled && state.db && (!Object.keys(state.rawItems || {}).length || !state.unsubs.length)) {
+      await startFirestoreListeners();
+    } else {
+      state.items = await hydrateItemsMap(state.rawItems);
+    }
     document.getElementById("lock-screen-modal").classList.add("hidden");
     document.getElementById("unlock-vault-pass").value = "";
     resetIdleActivity();
