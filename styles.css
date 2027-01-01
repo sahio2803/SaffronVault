@@ -118,7 +118,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   border-radius: 1rem;
 }
 
-/* [ointer tracker */
+/* Pointer tracker */
 
 .pointer-glow-layer {
   position: fixed;
